@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PrivateNoticeSettings, PrivateNotices } from "./components/PrivateNotices";
+import { balanceObserver } from "./walletSignals";
 import { DesktopCopyProvider } from "./desktopCopy";
 import { usePortfolio } from "./hooks/usePortfolio";
 import type { WalletStatus } from "./api";
@@ -21,6 +23,8 @@ vi.mock("./api", () => ({
   api: {
     queryNativeAssetMetadata: vi.fn(async () => { throw new Error("offline"); }),
     fetchAssetPrices: vi.fn(async () => { throw new Error("offline"); }),
+    status: vi.fn(),
+    nodeSupervisorStatus: vi.fn(),
     portfolioSamples: vi.fn(),
     previewSendNativeAsset: vi.fn(),
     prepareSendNativeAsset: vi.fn(),
@@ -334,6 +338,121 @@ describe("portfolio tools", () => {
     } finally {
       ui.unmount();
       localStorage.removeItem("hacash-wallet-locale");
+    }
+  });
+});
+
+describe("private balance alerts", () => {
+  const assets = {
+    hac_mei: 4, hacd_count: 2, hacd_names: [], btc_wallet_satoshi: 900,
+    btc_channel_satoshi: 100, native_assets: [husd], native_assets_available: true,
+  };
+  const raised = { ...assets, native_assets: [{ ...husd, amount: "12500002" }] };
+  const status = {
+    has_wallet: true, address: from, locked: false, node_url: "https://node.example",
+    network_mode: "mainnet", privacy: { hide_balances: false }, seconds_until_lock: 120,
+    hardware_signing_mode: "software",
+  } as WalletStatus;
+
+  it("requires repeat observations, with no rebounds, channel moves or unsupported HUSD", () => {
+    const observe = balanceObserver("mainnet");
+    expect(observe(assets, 0)).toBe(false);
+    expect(observe({ ...assets, hac_mei: 0 }, 15000)).toBe(false);
+    expect(observe({ ...assets, btc_wallet_satoshi: 1000, btc_channel_satoshi: 0 }, 30000)).toBe(false);
+    expect(observe(assets, 45000)).toBe(false);
+    expect(observe(raised, 60000)).toBe(false);
+    expect(observe(raised, 62000)).toBe(false);
+    expect(observe(raised, 75000)).toBe(true);
+    expect(observe(raised, 90000)).toBe(false);
+    expect(observe({ ...assets, native_assets_available: false }, 105000)).toBe(false);
+    expect(observe(raised, 120000)).toBe(false);
+    expect(observe({ ...raised, hac_mei: 19 }, 190000)).toBe(false);
+    expect(observe({ ...raised, hac_mei: 19 }, 205000)).toBe(false);
+    const testnet = balanceObserver("testnet");
+    testnet(assets, 0);
+    testnet(raised, 15000);
+    expect(testnet(raised, 30000)).toBe(false);
+  });
+
+  it("rejects late confirmation after another account, network or endpoint takes over", async () => {
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    localStorage.setItem("hpay.privateNotices.v1", "payments");
+    vi.useFakeTimers();
+    const view = (reading: typeof assets, patch: Partial<WalletStatus> = {}) =>
+      <PrivateNotices status={{ ...status, ...patch }} assets={reading} home refreshBalance={vi.fn()} />;
+    const ui = mountComponent(view(assets));
+    try {
+      for (const patch of [{ address: to }, { network_mode: "testnet" } as const, { node_url: "https://new.example" }]) {
+        let finish!: (value: WalletStatus) => void;
+        vi.mocked(api.status).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+        ui.rerender(view(assets));
+        ui.rerender(view({ ...assets }));
+        ui.rerender(view(raised));
+        vi.advanceTimersByTime(15_000);
+        ui.rerender(view({ ...raised }));
+        ui.rerender(view(raised, patch));
+        finish(status);
+        await settle();
+        expect(ui.container.querySelector('[role="status"]')).toBeNull();
+      }
+      expect(api.status).toHaveBeenCalledTimes(3);
+    } finally {
+      ui.unmount();
+      vi.useRealTimers();
+      focus.mockRestore();
+      localStorage.clear();
+    }
+  });
+
+  it("opts in explicitly, persists only the setting and forgets the event when locked", async () => {
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    vi.mocked(api.status).mockResolvedValue(status);
+    vi.useFakeTimers();
+    localStorage.clear();
+    const refresh = vi.fn(async () => {});
+    const render = (reading: typeof assets, patch: Partial<WalletStatus> = {}) => (
+      <><PrivateNoticeSettings />
+        <PrivateNotices status={{ ...status, ...patch }} assets={reading} home={false} refreshBalance={refresh}/>
+      </>
+    );
+    const ui = mountComponent(render(assets));
+    const tick = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(15000); }); };
+    try {
+      await tick();
+      expect(refresh).not.toHaveBeenCalled();
+      expect(api.nodeSupervisorStatus).not.toHaveBeenCalled();
+      click(ui.input('input[type="checkbox"]')!);
+      expect(localStorage.length).toBe(1);
+      expect(localStorage.getItem("hpay.privateNotices.v1")).toBe("payments");
+      await tick();
+      expect(refresh).toHaveBeenCalledOnce();
+      ui.rerender(render({ ...assets }));
+      await tick();
+      ui.rerender(render(raised));
+      expect(ui.container.querySelector('[role="status"]')).toBeNull();
+      await tick();
+      ui.rerender(render({ ...raised }));
+      await settle();
+      const notice = ui.container.querySelector('[role="status"]')!.textContent;
+      expect(notice).toContain("Two readings");
+      expect(notice).not.toContain("12.5");
+      expect(notice).not.toContain(from);
+      ui.rerender(render(raised, { locked: true }));
+      expect(ui.container.querySelector('[role="status"]')).toBeNull();
+      ui.rerender(render(raised));
+      await tick();
+      expect(ui.container.querySelector('[role="status"]')).toBeNull();
+      const count = refresh.mock.calls.length;
+      ui.rerender(render(raised, { privacy: { ...status.privacy, hide_balances: true } }));
+      await tick();
+      expect(refresh).toHaveBeenCalledTimes(count);
+      click(ui.input('input[type="checkbox"]')!);
+      expect(localStorage.length).toBe(0);
+    } finally {
+      ui.unmount();
+      focus.mockRestore();
+      vi.useRealTimers();
+      localStorage.clear();
     }
   });
 });

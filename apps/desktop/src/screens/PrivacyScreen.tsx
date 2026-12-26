@@ -1,3 +1,4 @@
+import { PrivateNoticeSettings } from "../components/PrivateNotices";
 import { useDesktopText } from "../desktopCopy";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -167,6 +168,9 @@ export default function PrivacyScreen({
         </button>
       </div>
 
+      <hr className="divider" />
+
+      <PrivateNoticeSettings />
       <hr className="divider" />
 
       <h3>DUST Whisper</h3>

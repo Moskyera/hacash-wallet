@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useDesktopUpdateNotice } from "./components/AppUpdateSection";
+import { PrivateNotices } from "./components/PrivateNotices";
 import WalletLogo from "./components/WalletLogo";
 import { useToast } from "./hooks/useToast";
 import { useLocale } from "./locale";
@@ -570,6 +571,10 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
           </div>
         )}
 
+        {!isAuthScreen && !privacyShield && (
+          <PrivateNotices status={wallet.status} assets={wallet.assets} home={screen === "home"}
+            refreshBalance={wallet.refreshBalance} />
+        )}
         <DesktopRouter screen={screen} data={routerData} actions={routerActions} />
       </main>
 

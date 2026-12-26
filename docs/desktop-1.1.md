@@ -29,6 +29,12 @@ The desktop portfolio shows sampled holdings valued at the latest quotes for 24 
 
 In Security, enable an encrypted local backup using your wallet password. HPAY verifies the recovery plan before writing HPAY-recovery.json in the wallet data directory. It refreshes on the next password unlock after 24 hours. Check recovery validates the stored copy against the live address without applying the plan. A failed check means you should create a new verified backup. Keep a separate offline export in case of disk loss. Disabling local backups, rotating vault protection or resetting the profile removes the rolling copy. The copy excludes local history and the separate Agent Wallet.
 
+## Private alerts in Windows beta 2
+
+Open Privacy and select either alert. HPAY displays them only inside the active, unlocked wallet. It stores the two choices on this device. Alerts omit amounts and addresses.
+
+The payment alert checks balances through the selected node every 15 seconds, including outside the dashboard. Hiding balances pauses it. Two readings can indicate an increase, including a change unrelated to a payment. Confirm the transaction independently before relying on it. The sync alert requires progress by the same locally managed process, a confirmed mainnet anchor, a fresh tip and connected peers.
+
 ## Updates
 
 The desktop can check GitHub for new stable versions with an opt-in notice. Installation requires a separate confirmation and the existing verification policy. A testing build on the beta channel is a manual download only. Verify its SHA-256 checksum and use a separate Windows user profile without funds. The beta is unsigned and shares the normal application identifier.

@@ -12,6 +12,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { DesktopCopyProvider } from "./desktopCopy";
 import { LocaleProvider } from "./locale";
+import { syncObserver } from "./walletSignals";
 import type { NodeSupervisorReport } from "./api";
 import { click, mountComponent, settle } from "./domHarness";
 import { canAdoptNode, formatStorage, walletNodeLabel } from "./nodeSupervisor";
@@ -525,5 +526,41 @@ describe("the node screen", () => {
         "The node has been started and has not printed anything yet. It has been running for 412 seconds.",
     });
     expect(html).toContain("412 seconds");
+  });
+});
+
+describe("local sync alerts", () => {
+  const report = (sec: number, patch: Partial<NodeSupervisorReport> = {}) => ({
+    ...READY, observed_unix: sec, max_tip_age_seconds: 3600, ...patch,
+  });
+  const catching = report(100, { state: "catching_up", height: 810000, fresh: false, tip_age_seconds: 9000 });
+  it("only announces a measured catch-up once per managed process", () => {
+    const observe = syncObserver();
+    expect(observe(report(80), 80000)).toBe(false);
+    expect(observe(catching, 100000)).toBe(false);
+    expect(observe(report(115), 115000)).toBe(true);
+    expect(observe(report(130), 130000)).toBe(false);
+    expect(observe({ ...catching, observed_unix: 140 }, 140000)).toBe(false);
+    expect(observe(report(155), 155000)).toBe(false);
+  });
+
+  it("rejects foreign, restarted, stalled, stale, unanchored and isolated nodes", () => {
+    const changes: Partial<NodeSupervisorReport>[] = [
+      { api_port_holder: { holder: "our_child", pid: 73 } }, { api_port_holder: { holder: "nobody" } },
+      { state: "foreign" }, { ours: false }, { observed_unix: null }, { observed_unix: 1 },
+      { height: 810000 }, { fresh: false }, { tip_age_seconds: 3601 }, { anchor: "wrong" },
+      { peers_total: 0 }, { peers_total: null }, { api_url: "http://example.test:8080" },
+    ];
+    for (const change of changes) {
+      const observe = syncObserver();
+      observe(catching, 100000);
+      expect(observe(report(115, change), 115000)).toBe(false);
+    }
+    const observe = syncObserver();
+    observe(catching, 100000);
+    observe(null, 105000);
+    expect(observe(report(115), 115000)).toBe(false);
+    observe(catching, 100000);
+    expect(observe(report(180), 180000)).toBe(false);
   });
 });
