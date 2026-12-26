@@ -231,6 +231,13 @@ if (Test-Path $appGradle) {
     if ($compileSdkLines -ne 1) {
         $errors += "build.gradle.kts must contain one standalone numeric compileSdk assignment (found $compileSdkLines)"
     }
+    foreach ($sdk in @{compileSdk=37; minSdk=28; targetSdk=37}.GetEnumerator()) {
+        $pattern = '(?m)^\s*' + $sdk.Key + '\s*=\s*(\d+)\s*$'
+        $values = [regex]::Matches($gradleContent, $pattern)
+        if ($values.Count -ne 1 -or $values[0].Groups[1].Value -ne [string]$sdk.Value) {
+            $errors += "Android release expects $($sdk.Key) = $($sdk.Value). Check the generated Tauri template and the APK verification policy."
+        }
+    }
     if ($signingBlocks -ne 1) {
         $errors += "build.gradle.kts must contain exactly one release signing configuration"
     }

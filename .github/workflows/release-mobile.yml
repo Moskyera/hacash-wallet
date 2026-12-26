@@ -192,8 +192,8 @@ jobs:
           [[ "$package_line" == *"name='org.hacash.wallet.mobile'"* ]]
           [[ "$package_line" == *"versionName='$RELEASE_VERSION'"* ]]
           [[ "$package_line" == *"versionCode='$version_code'"* ]]
-          printf '%s\n' "${badging[@]}" | grep -qx "sdkVersion:'28'"
-          printf '%s\n' "${badging[@]}" | grep -qx "targetSdkVersion:'36'"
+          printf '%s\n' "${badging[@]}" | grep -x "sdkVersion:'28'" > /dev/null
+          printf '%s\n' "${badging[@]}" | grep -x "targetSdkVersion:'37'" > /dev/null
           native_line="$(printf '%s\n' "${badging[@]}" | grep '^native-code:')"
           [[ "$native_line" == "native-code: 'arm64-v8a'" ]]
 
@@ -285,8 +285,8 @@ jobs:
           [[ "$package_line" == *"name='org.hacash.wallet.mobile'"* ]]
           [[ "$package_line" == *"versionName='$RELEASE_VERSION'"* ]]
           [[ "$package_line" == *"versionCode='$version_code'"* ]]
-          printf '%s\n' "${badging[@]}" | grep -qx "sdkVersion:'28'"
-          printf '%s\n' "${badging[@]}" | grep -qx "targetSdkVersion:'36'"
+          printf '%s\n' "${badging[@]}" | grep -x "sdkVersion:'28'" > /dev/null
+          printf '%s\n' "${badging[@]}" | grep -x "targetSdkVersion:'37'" > /dev/null
           native_line="$(printf '%s\n' "${badging[@]}" | grep '^native-code:')"
           [[ "$native_line" == "native-code: 'arm64-v8a'" ]]
 
@@ -359,8 +359,8 @@ jobs:
           [[ "$package_line" == *"name='org.hacash.wallet.mobile'"* ]]
           [[ "$package_line" == *"versionName='$RELEASE_VERSION'"* ]]
           [[ "$package_line" == *"versionCode='$version_code'"* ]]
-          printf '%s\n' "${badging[@]}" | grep -qx "sdkVersion:'28'"
-          printf '%s\n' "${badging[@]}" | grep -qx "targetSdkVersion:'36'"
+          printf '%s\n' "${badging[@]}" | grep -x "sdkVersion:'28'" > /dev/null
+          printf '%s\n' "${badging[@]}" | grep -x "targetSdkVersion:'37'" > /dev/null
           native_line="$(printf '%s\n' "${badging[@]}" | grep '^native-code:')"
           [[ "$native_line" == "native-code: 'arm64-v8a'" ]]
 
