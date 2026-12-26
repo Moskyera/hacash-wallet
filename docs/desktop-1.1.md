@@ -33,7 +33,7 @@ The desktop portfolio shows sampled holdings valued at the latest quotes for 24 
 
 In Security, enable an encrypted local backup using your wallet password. HPAY verifies the recovery plan before writing HPAY-recovery.json in the wallet data directory. It refreshes on the next password unlock after 24 hours. Check recovery validates the stored copy against the live address without applying the plan. A failed check means you should create a new verified backup. Keep a separate offline export in case of disk loss. Disabling local backups, rotating vault protection or resetting the profile removes the rolling copy. The copy excludes local history and the separate Agent Wallet.
 
-## Private alerts in Windows beta 2
+## Private alerts on desktop
 
 Open Privacy and select either alert. HPAY displays them only inside the active, unlocked wallet. It stores the two choices on this device. Alerts omit amounts and addresses.
 
@@ -41,7 +41,9 @@ The payment alert checks balances through the selected node every 15 seconds, in
 
 ## Updates
 
-The desktop can check GitHub for new stable versions with an opt-in notice. Installation requires a separate confirmation and the existing verification policy. A testing build on the beta channel is a manual download only. Verify its SHA-256 checksum and use a separate Windows user profile without funds. The beta is unsigned and shares the normal application identifier.
+The desktop can check GitHub for new stable versions with an opt-in notice. The Windows 1.1.2 distribution has no Authenticode signature. Windows may show an unknown publisher warning. Install manually from the official release only. Verify the downloaded file against `SHA256SUMS-v1.1.2-desktop.txt` and run `gh attestation verify FILENAME --repo Moskyera/hacash-wallet --source-ref refs/tags/v1.1.2-desktop` before using it. A checksum alone cannot verify the publisher. Existing 1.1.2 trial installations use the same version number and need a manual download.
+
+The 1.1.2 desktop release excludes the Agent mainnet pilot. Keep Fast Pay channels unfunded. The official DB1 node lacks the network-bound submission and capability APIs required by the Hub. Initial mainnet sync and a restart were tested. Full synchronization, funded transfers, biometric hardware and upgrades on a fresh machine still need separate verification.
 
 ## Reproducible source selection
 

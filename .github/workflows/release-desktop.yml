@@ -378,14 +378,8 @@ jobs:
 
       - name: Build Linux x64 deb and AppImage
         working-directory: apps/desktop
-        env:
-          LINUX_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.linux_preview }}
         run: |
-          options=()
-          if [[ "$LINUX_PREVIEW" != "true" ]]; then
-            options+=(--features agent-wallet-bounded-mainnet-pilot)
-          fi
-          node node_modules/@tauri-apps/cli/tauri.js build --ci --bundles deb,appimage -- --locked "${options[@]}"
+          node node_modules/@tauri-apps/cli/tauri.js build --ci --bundles deb,appimage -- --locked
 
       - name: Stage and validate exact Linux artifacts
         run: |
@@ -454,26 +448,21 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: DECE HPAY Desktop ${{ github.ref_name }}
+          name: HPAY Desktop ${{ github.ref_name }}
           fail_on_unmatched_files: true
           files: dist-release/*
           body: |
             ### HPAY Desktop ${{ github.ref_name }}
 
-            The AI Agent Wallet ships as a BOUNDED MAINNET pilot on Windows AND Linux.
-            It spends real HAC. Both platforms are built with
-            `--features agent-wallet-bounded-mainnet-pilot`; neither is testnet-only
-            and neither is fail-closed.
+            Hacash mainnet wallet with HUSD #1027, direct send and receive, transfer history, optional local alerts, backup verification and a shared launcher icon. Fees are paid in HAC. The application does not bridge or exchange assets.
 
-            It is off until you turn it on, every payment needs your passphrase and
-            an explicit press in the wallet window, and no payment is ever made
-            without one. The bound is per channel: at most 10 HAC is at risk in any
-            one channel. A Fast Pay channel can only be closed if the Hub co-signs -
-            the chain requires both signatures and this rail has no unilateral exit -
-            so if the Hub stops answering, what is in that channel stays locked.
-            Do not put in more than you can afford to lose.
+            Back up your encrypted wallet offline before upgrading. Choose one Windows edition.
+            Full includes the pinned Hacash 1.4.1 DB1 node with synchronous database writes. Start it from Full Node, wait for synchronization and check the tip before switching. Never reuse DB8 chain data.
+            The first sync can take hours. Light and Linux can use an existing node.
 
-            The wallet charges no HPAY fee; you pay only the network fee.
+            This build excludes the experimental Agent mainnet pilot. Keep Fast Pay channels unfunded. The official DB1 node lacks the APIs required for Hub operations.
+            The default public node uses HTTP. Prefer a trusted HTTPS endpoint or your own synchronized local node.
+            See [setup, privacy and limitations](https://github.com/Moskyera/hacash-wallet/blob/${{ github.ref_name }}/docs/desktop-1.1.md).
 
             Windows x64:
             - Authenticode-signed Light installer (x64-setup.exe) for a remote or existing local node
@@ -493,26 +482,21 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: DECE HPAY Desktop ${{ github.ref_name }}
+          name: HPAY Desktop ${{ github.ref_name }}
           fail_on_unmatched_files: true
           files: dist-release/*
           body: |
             ### HPAY Desktop ${{ github.ref_name }}
 
-            The AI Agent Wallet ships as a BOUNDED MAINNET pilot on Windows AND Linux.
-            It spends real HAC. Both platforms are built with
-            `--features agent-wallet-bounded-mainnet-pilot`; neither is testnet-only
-            and neither is fail-closed.
+            Hacash mainnet wallet with HUSD #1027, direct send and receive, transfer history, optional local alerts, backup verification and a shared launcher icon. Fees are paid in HAC. The application does not bridge or exchange assets.
 
-            It is off until you turn it on, every payment needs your passphrase and
-            an explicit press in the wallet window, and no payment is ever made
-            without one. The bound is per channel: at most 10 HAC is at risk in any
-            one channel. A Fast Pay channel can only be closed if the Hub co-signs -
-            the chain requires both signatures and this rail has no unilateral exit -
-            so if the Hub stops answering, what is in that channel stays locked.
-            Do not put in more than you can afford to lose.
+            Back up your encrypted wallet offline before upgrading. Choose one Windows edition.
+            Full includes the pinned Hacash 1.4.1 DB1 node with synchronous database writes. Start it from Full Node, wait for synchronization and check the tip before switching. Never reuse DB8 chain data.
+            The first sync can take hours. Light and Linux can use an existing node.
 
-            The wallet charges no HPAY fee; you pay only the network fee.
+            This build excludes the experimental Agent mainnet pilot. Keep Fast Pay channels unfunded. The official DB1 node lacks the APIs required for Hub operations.
+            The default public node uses HTTP. Prefer a trusted HTTPS endpoint or your own synchronized local node.
+            See [setup, privacy and limitations](https://github.com/Moskyera/hacash-wallet/blob/${{ github.ref_name }}/docs/desktop-1.1.md).
 
             > **Windows signing notice:** The Windows files in this release are not
             > Authenticode signed. Windows may show an Unknown publisher or SmartScreen

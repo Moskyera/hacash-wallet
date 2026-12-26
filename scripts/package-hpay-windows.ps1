@@ -40,16 +40,19 @@ try {
   node node_modules/vite/bin/vite.js build
   Assert-BuildStep 'Vite'
   $walletArgs = @('build','--manifest-path','src-tauri/Cargo.toml','--release','--locked','-p','hacash-wallet')
-  if ($ReleasePipeline) {
-    $walletArgs += @('--features','agent-wallet-bounded-mainnet-pilot')
-  }
+  # Production L1 wallet. Mainnet Agent channels depend on a separate Hub stack.
   cargo @walletArgs
   Assert-BuildStep 'HPAY'
+  $wallet = Join-Path $root 'target/release/hacash-wallet.exe'
+  $original = Join-Path $root 'target/hpay-before-bundle.exe'
+  Copy-Item -LiteralPath $wallet -Destination $original -Force
   $configFile = Join-Path $root 'target/hpay-full.conf.json'
   $map = @{}
   $map[$node.Replace('\','/')] = 'hacash/fullnode.exe'
   @{bundle=@{resources=$map}} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $configFile -Encoding utf8NoBOM
   foreach ($edition in @('Light','Full')) {
+    # Tauri patches the PE at bundle time. Each edition starts with the original.
+    Copy-Item -LiteralPath $original -Destination $wallet -Force
     $bundles = if ($ReleasePipeline -and $edition -eq 'Light') { 'nsis,msi' } else { 'nsis' }
     $argsForBundle = @('node_modules/@tauri-apps/cli/tauri.js','bundle','--ci','-b',$bundles)
     if ($edition -eq 'Full') { $argsForBundle += @('--config',$configFile) }
@@ -66,6 +69,7 @@ try {
     Copy-Item -LiteralPath $built -Destination $target
     Get-FileHash -LiteralPath $target -Algorithm SHA256
   }
+  Copy-Item -LiteralPath $original -Destination $wallet -Force
   if ($ReleasePipeline) {
     Set-Location $root
     $env:HPAY_TEST_FULLNODE = $node

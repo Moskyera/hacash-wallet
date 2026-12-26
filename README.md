@@ -8,13 +8,13 @@ Modern, secure desktop wallet for Hacash with encrypted on-device keys, local si
 
 | Platform | Release | Installation |
 |---|---|---|
-| Stable Windows and Linux | [1.0.3](https://github.com/Moskyera/hacash-wallet/releases/tag/v1.0.3-desktop) | Default desktop channel |
+| Windows x64 | [1.1.2](https://github.com/Moskyera/hacash-wallet/releases/tag/v1.1.2-desktop) | Full with Hacash 1.4.1 DB1 or Light, plus MSI and portable wallet |
+| Linux x64 | [1.1.2](https://github.com/Moskyera/hacash-wallet/releases/tag/v1.1.2-desktop) | Light AppImage, Debian package or portable binary |
 | Android ARM64 | [1.1.2](https://github.com/Moskyera/hacash-wallet/releases/tag/v1.1.2-mobile) | Signed APK for Android 9 and newer |
-| Windows x64 preview | [1.1.0 beta 2](https://github.com/Moskyera/hacash-wallet/releases/tag/v1.1.0-beta.2) | Unsigned Full or Light installer, manual testing only |
-| Linux x64 preview | [1.1.0 beta 1](https://github.com/Moskyera/hacash-wallet/releases/tag/v1.1.0-linux-beta.1) | Light AppImage, Debian package or portable binary |
-| Fast Pay Hub | [1.1.0](https://github.com/Moskyera/hacash-wallet/releases/tag/v1.1.0-hub) | Windows and Linux for operators using a synchronized HPAY-compatible node |
 
-Use previews in a separate OS user profile with a test wallet without funds. They share the stable profile if run as the same user. The desktop updater ignores prereleases.
+**Windows 1.1.2 requires manual installation.** The files have no Authenticode signature and may display an unknown publisher warning. Verify the SHA-256 manifest and GitHub build provenance before running them. The desktop updater ignores prereleases. If you already installed a trial with the same version number, use the official release download to upgrade manually.
+
+The default public API uses HTTP. Prefer your own synchronized local node or a trusted HTTPS endpoint. The 1.1.2 desktop builds exclude the experimental Agent mainnet pilot. The legacy Fast Pay Hub cannot use the DB1 API. Keep channels unfunded.
 
 ## Desktop 1.1
 
@@ -22,7 +22,7 @@ The **Full Node** screen manages a local Hacash node, with optional startup, mai
 
 **HUSD** is HACD Labs Bridged USD, [mainnet asset #1027](https://explorer.hacash.org/asset/1027). Desktop and Android 1.1 support six decimal places, address QR codes and L1 transfers. History can scan recent blocks for incoming and outgoing transfer actions. It is not a full account index. Network fees are paid in HAC. The wallet does not operate a bridge or assume a USD exchange rate.
 
-Windows beta 2 adds optional in-app notices for a balance increase and local node synchronization. A balance increase alone cannot confirm a payment. Use History and independently verify the transaction before relying on it.
+Desktop 1.1.2 adds optional in-app notices for a balance increase and local node synchronization. A balance increase alone cannot confirm a payment. Use History and independently verify the transaction before relying on it.
 
 See [Windows builds and verification](docs/desktop-1.1.md) for the two pinned source trees, offline checks and known limits. The legacy development instructions below describe the older SDK and development stack.
 
