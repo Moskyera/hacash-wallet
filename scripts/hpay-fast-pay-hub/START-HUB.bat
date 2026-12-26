@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions DisableDelayedExpansion
 
 rem  HPAY Fast Pay Hub - Windows launcher.
 rem
@@ -20,10 +20,10 @@ if not exist "%HUB_EXE%" (
 )
 
 set "MISSING="
-if "%HACASH_HUB_ADDRESS%"=="" set "MISSING=%MISSING% HACASH_HUB_ADDRESS"
-if "%HACASH_HUB_SECRET_HEX%"=="" set "MISSING=%MISSING% HACASH_HUB_SECRET_HEX"
-if "%HACASH_HUB_STATE_KEY_HEX%"=="" set "MISSING=%MISSING% HACASH_HUB_STATE_KEY_HEX"
-if "%HACASH_HUB_JOURNAL_KEY_HEX%"=="" set "MISSING=%MISSING% HACASH_HUB_JOURNAL_KEY_HEX"
+if not defined HACASH_HUB_ADDRESS set "MISSING=%MISSING% HACASH_HUB_ADDRESS"
+if not defined HACASH_HUB_SECRET_HEX set "MISSING=%MISSING% HACASH_HUB_SECRET_HEX"
+if not defined HACASH_HUB_STATE_KEY_HEX set "MISSING=%MISSING% HACASH_HUB_STATE_KEY_HEX"
+if not defined HACASH_HUB_JOURNAL_KEY_HEX set "MISSING=%MISSING% HACASH_HUB_JOURNAL_KEY_HEX"
 
 if not "%MISSING%"=="" (
   echo.
@@ -45,15 +45,15 @@ if not "%MISSING%"=="" (
 
 rem  The node the Hub CALLS, on its own port. The Hub itself listens on 8790,
 rem  so the two run side by side on one machine without competing for a port.
-if "%HACASH_HUB_NODE_URL%"=="" set "HACASH_HUB_NODE_URL=http://127.0.0.1:8080"
-if "%HACASH_HUB_LISTEN%"=="" set "HACASH_HUB_LISTEN=127.0.0.1:8790"
+if not defined HACASH_HUB_NODE_URL set "HACASH_HUB_NODE_URL=http://127.0.0.1:8080"
+if not defined HACASH_HUB_LISTEN set "HACASH_HUB_LISTEN=127.0.0.1:8790"
 
 echo.
-echo   Hub listening on %HACASH_HUB_LISTEN%
-echo   Reading the Hacash node at %HACASH_HUB_NODE_URL%
-echo   State file: %HUB_DIR%hub-state.sealed.json
+echo   Starting HPAY Fast Pay Hub.
+echo   Check local node readiness before opening channels.
+echo   State file beside this launcher: hub-state.sealed.json
 echo.
-echo   Keep %HACASH_HUB_LISTEN% private. Publish it only through an HTTPS
+echo   Keep the Hub port private. Publish it only through an HTTPS
 echo   reverse proxy, never by opening the port to the internet.
 echo.
 
@@ -62,4 +62,5 @@ echo.
   --node-url "%HACASH_HUB_NODE_URL%" ^
   --state-file "%HUB_DIR%hub-state.sealed.json"
 
-endlocal
+set "RESULT=%ERRORLEVEL%"
+endlocal & exit /b %RESULT%

@@ -21,6 +21,8 @@ it takes.
 - A **dedicated, low-balance** Hacash address for the Hub. Never the address
   holding your savings: the Hub signs channel bills automatically.
 - Keep `fast-pay-hub.exe` and `START-HUB.bat` in the same folder.
+- The launcher checks required variable names without expanding their secret values and returns the Hub process exit code. The loopback health and readiness endpoints serve different purposes. Before allowing traffic, check both `/v1/health` and `/v1/readiness/mainnet` on port 8790 and review any failed checks.
+- Use the standalone HPAY-compatible operator node for the capability API. Keep its DB8 storage separate from the desktop wallet's bundled node.
 
 ## Run it
 

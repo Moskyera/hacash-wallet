@@ -67,6 +67,7 @@ jobs:
           cargo test -p l2-fast-pay-hub --all-targets --all-features --locked -- --test-threads=1
           cargo test -p hacash-wallet-core --test official_hub_contract --locked -- --test-threads=1
           bash -n scripts/hpay-fast-pay-hub/install.sh
+          python3 -B scripts/hpay-fast-pay-hub/test_preflight.py
 
       - name: Build Hub binary
         run: cargo build --release -p l2-fast-pay-hub --features server --bin fast-pay-hub --locked
@@ -79,6 +80,7 @@ jobs:
           mkdir -p "$stage"
           install -m 0755 target/release/fast-pay-hub "$stage/fast-pay-hub"
           install -m 0755 scripts/hpay-fast-pay-hub/install.sh "$stage/install.sh"
+          install -m 0644 scripts/hpay-fast-pay-hub/preflight.py "$stage/preflight.py"
           install -m 0644 scripts/hpay-fast-pay-hub/hpay-fast-pay-hub.service "$stage/hpay-fast-pay-hub.service"
           install -m 0644 scripts/hpay-fast-pay-hub/README.md "$stage/README.md"
           file "$stage/fast-pay-hub" | grep -F "x86-64"

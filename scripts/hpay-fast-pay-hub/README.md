@@ -5,7 +5,9 @@ This package installs the separate HPAY Fast Pay Hub as a locked-down Linux syst
 ## Before installation
 
 - Run a synchronized HPAY-compatible Hacash full node on `127.0.0.1:8080`.
-- Keep `install.sh`, `hpay-fast-pay-hub.service` and the released `fast-pay-hub` binary in the same directory.
+- Keep all files together, including `preflight.py`, and install Python 3, OpenSSL, curl and systemd.
+- Use the HPAY-compatible operator node with `/query/capabilities`. The wallet's bundled 1.4.1 DB1 node serves a different API. Keep the two data directories separate.
+- The installer checks mainnet block one, transaction readiness, tip age and measured peers before prompting for a signing key. An older node without peer telemetry requires a separate connectivity check. A healthy local process alone does not establish mainnet readiness.
 - Use a dedicated, low-balance Hacash address for Hub liquidity.
 - Prepare an HTTPS domain and reverse proxy. Port `8790` must remain private.
 
