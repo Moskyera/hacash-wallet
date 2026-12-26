@@ -2774,10 +2774,22 @@ mod tests {
             report.detail
         );
         assert!(report.detail.contains("C:/chain"));
-        // And the same directory written the other way round is not a failure.
-        let mut ok = ours_alive(Some(capabilities(Some(MAINNET_BLOCK_ONE_HASH), 10, true)));
-        ok.engine_data_dir = Some("c:\\chain\\".into());
-        assert_eq!(decide(&ok, "cfg").state, NodeState::Ready);
+        // A trailing separator is harmless on both platforms. Case folding
+        // and backslashes as separators are specific to the Windows profile.
+        observed.engine_data_dir = Some("C:/chain/".into());
+        assert_eq!(decide(&observed, "cfg").state, NodeState::Ready);
+        observed.engine_data_dir = Some("c:\\chain\\".into());
+        #[cfg(windows)]
+        assert_eq!(decide(&observed, "cfg").state, NodeState::Ready);
+        #[cfg(not(windows))]
+        {
+            assert_eq!(decide(&observed, "cfg").state, NodeState::Failed);
+            observed.asked_data_dir = "/data/chain".into();
+            observed.engine_data_dir = Some("/data/Chain".into());
+            assert_eq!(decide(&observed, "cfg").state, NodeState::Failed);
+            observed.engine_data_dir = Some("/data/chain/".into());
+            assert_eq!(decide(&observed, "cfg").state, NodeState::Ready);
+        }
     }
 
     #[test]

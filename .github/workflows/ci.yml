@@ -103,6 +103,9 @@ jobs:
       - name: Compile the agent wallet with the pilot lifecycle absent
         run: cargo check -p agent-wallet-core --all-targets --no-default-features --locked
 
+      - name: Check desktop node directory isolation on Linux before the long integration suite
+        run: cargo test -p wallet-tauri-common --lib --all-features --locked desktop_node::tests::a_node_that_opened_a_different_folder_than_we_asked_for_fails_the_start -- --exact
+
       - name: Test Rust workspace with the supported Linux feature set
         run: |
           cargo test --workspace --all-targets --all-features --exclude hacash-wallet --exclude agent-wallet-core --locked -- --test-threads=1
