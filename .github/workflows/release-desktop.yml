@@ -2,6 +2,12 @@ name: Release Desktop
 
 on:
   workflow_dispatch:
+    inputs:
+      linux_preview:
+        description: "Build only Linux test artifacts (no signing, publishing or Agent mainnet pilot)"
+        type: boolean
+        required: false
+        default: false
   push:
     tags:
       - "v*-desktop"
@@ -20,6 +26,7 @@ env:
 
 jobs:
   build-windows:
+    if: github.event_name != 'workflow_dispatch' || !inputs.linux_preview
     name: Build unsigned Windows x64 artifacts
     runs-on: windows-2022
     timeout-minutes: 120
@@ -371,7 +378,14 @@ jobs:
 
       - name: Build Linux x64 deb and AppImage
         working-directory: apps/desktop
-        run: node node_modules/@tauri-apps/cli/tauri.js build --ci --bundles deb,appimage -- --locked --features agent-wallet-bounded-mainnet-pilot
+        env:
+          LINUX_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.linux_preview }}
+        run: |
+          options=()
+          if [[ "$LINUX_PREVIEW" != "true" ]]; then
+            options+=(--features agent-wallet-bounded-mainnet-pilot)
+          fi
+          node node_modules/@tauri-apps/cli/tauri.js build --ci --bundles deb,appimage -- --locked "${options[@]}"
 
       - name: Stage and validate exact Linux artifacts
         run: |
