@@ -639,6 +639,9 @@ impl WalletService {
         // The IPC representation is intentionally redacted. Preserve any legacy value until the
         // authenticated unlock migration has moved it into quantum.keystore.enc.
         settings.quantum_keystore_json = current.quantum_keystore_json.clone();
+        // Only the dedicated node commands can select or enable an executable.
+        settings.node_binary_path = current.node_binary_path.clone();
+        settings.node_auto_start = current.node_auto_start;
         settings.validate_and_normalize()?;
         let node = NodeClient::new(settings.node_url.clone())?;
         settings.save()?;
@@ -963,8 +966,24 @@ impl WalletService {
     /// let the hardcoded `C:/hpay/fullnode.exe` fallback be deleted. The router
     /// is not refreshed because it holds node URLs, not binaries.
     pub fn set_node_binary_path(&mut self, path: Option<String>) -> WalletResult<()> {
-        self.settings.node_binary_path = path;
-        self.settings.save()
+        let mut next = self.settings.clone();
+        next.node_binary_path = path;
+        next.save()?;
+        self.settings = next;
+        Ok(())
+    }
+
+    pub fn set_node_auto_start(&mut self, enabled: bool) -> WalletResult<()> {
+        if enabled && (self.network_mode != "mainnet" || self.cold_vault_configured()?) {
+            return Err(WalletError::Policy(
+                "Automatic node startup requires an online mainnet wallet".into(),
+            ));
+        }
+        let mut next = self.settings.clone();
+        next.node_auto_start = enabled;
+        next.save()?;
+        self.settings = next;
+        Ok(())
     }
 
     pub fn set_trusted_mainnet_fast_pay_pilot(
@@ -1611,6 +1630,7 @@ impl WalletService {
             btc_wallet_satoshi: snapshot.btc_wallet_satoshi,
             btc_channel_satoshi,
             native_assets: snapshot.native_assets,
+            native_assets_available: snapshot.native_assets_available,
         })
     }
 
@@ -1640,8 +1660,24 @@ impl WalletService {
         self.touch_auto_lock();
         let from = self.require_address()?;
         self.require_l1_recipient(to)?;
-        crate::native_asset_send::preview_native_asset_send(&self.node, &from, to, serial, amount)
-            .await
+        let mut preview = crate::native_asset_send::preview_native_asset_send(
+            &self.node, &from, to, serial, amount,
+        )
+        .await?;
+        if self.network_mode == "mainnet"
+            && preview.serial == crate::native_asset_send::HUSD_SERIAL.to_string()
+        {
+            self.node.require_husd_identity().await?;
+            let units = crate::native_asset_send::parse_positive_u64_decimal(
+                &preview.amount,
+                "HUSD amount",
+            )?;
+            preview.summary = format!(
+                "Send {} HUSD · #1027",
+                crate::native_asset_send::husd_amount(units)
+            );
+        }
+        Ok(preview)
     }
 
     pub async fn preview_send_btc(
@@ -2262,6 +2298,45 @@ impl WalletService {
     pub fn tx_history(&self) -> Vec<TxRecord> {
         let rows = self.history.list().to_vec();
         self.redact_history(rows)
+    }
+
+    /// Only query transactions sent by this account on the currently selected network.
+    pub fn pending_asset_queries(&self) -> (NodeClient, Vec<String>) {
+        let mut hashes = Vec::new();
+        if self.settings.privacy.store_tx_history
+            && self.settings.hardware_signing_mode != "airgap_only"
+            && let Some(session) = self.unlocked.as_ref()
+        {
+            hashes = self
+                .history
+                .list()
+                .iter()
+                .filter(|r| {
+                    r.status == TxStatus::Pending
+                        && r.from == session.address
+                        && r.asset_serial.is_some()
+                        && r.network_mode.as_deref() == Some(&self.network_mode)
+                        && r.tx_hash.len() == 64
+                        && r.tx_hash.bytes().all(|c| c.is_ascii_hexdigit())
+                })
+                .map(|r| r.tx_hash.clone())
+                .collect();
+        }
+        (self.node.clone(), hashes)
+    }
+
+    pub fn confirm_asset_history(&mut self, node_url: &str, hash: &str) -> WalletResult<()> {
+        if self.node.base_url() != node_url
+            || !self.pending_asset_queries().1.iter().any(|h| h == hash)
+        {
+            return Ok(());
+        }
+        if let Some(record) = self.history.list().iter().find(|r| r.tx_hash == hash) {
+            let summary = record.summary.clone();
+            self.history
+                .resolve_pending(hash, hash, &summary, TxStatus::Confirmed)?;
+        }
+        Ok(())
     }
 
     pub fn clear_tx_history(&mut self) -> WalletResult<()> {
@@ -3261,6 +3336,7 @@ impl WalletService {
                     r.tx_hash = mask_hash(&r.tx_hash);
                 }
                 if p.hide_balances {
+                    r.asset_amount = None;
                     r.amount_mei = 0.0;
                     r.summary = mask_amount(1.0);
                 }

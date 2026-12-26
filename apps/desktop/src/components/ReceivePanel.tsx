@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import HacdDiamondVisual from "./HacdDiamondVisual";
 import BtcNetworkNotice from "./BtcNetworkNotice";
 import PaymentQrDisplay from "./PaymentQrDisplay";
+import type { WalletStatus } from "../api";
+import { HUSD_SERIAL } from "../husd";
+import HusdIdentity from "./HusdIdentity";
 import { encodePaymentUri } from "../paymentQr";
 import { copyWithPrivacyClear, maskAddress } from "../privacy";
 import {
@@ -16,6 +19,7 @@ import {
 
 type Props = {
   address?: string | null;
+  networkMode?: WalletStatus["network_mode"];
   ownedHacdNames?: string[];
   receiveAmount: string;
   setReceiveAmount: (v: string) => void;
@@ -28,6 +32,7 @@ type Props = {
 
 export default function ReceivePanel({
   address,
+  networkMode,
   ownedHacdNames = [],
   receiveAmount,
   setReceiveAmount,
@@ -37,7 +42,7 @@ export default function ReceivePanel({
   onCopyAddress,
   onNotify,
 }: Props) {
-  const [asset, setAsset] = useState<PaymentAsset>("HAC");
+  const [asset, setAsset] = useState<PaymentAsset | "HUSD">("HAC");
   const [hacdName, setHacdName] = useState(() => {
     const saved = loadWalletHacdName();
     return saved || ownedHacdNames[0] || "";
@@ -105,6 +110,16 @@ export default function ReceivePanel({
         >
           HACD
         </button>
+        {networkMode === "mainnet" && (
+          <button
+            type="button"
+            className={asset === "HUSD" ? "selected" : ""}
+            aria-pressed={asset === "HUSD"}
+            onClick={() => setAsset("HUSD")}
+          >
+            HUSD
+          </button>
+        )}
         <button
           type="button"
           className={asset === "BTC" ? "selected" : ""}
@@ -247,6 +262,32 @@ export default function ReceivePanel({
               onClick={() => void copyBtc()}
             >
               Copy Hacash address for BTC
+            </button>
+          )}
+        </div>
+      )}
+      {asset === "HUSD" && networkMode === "mainnet" && (
+        <div className="send-section husd-receive">
+          <HusdIdentity />
+          <p>Ask the sender to select HUSD #{HUSD_SERIAL} on Hacash mainnet before scanning.</p>
+          <p className="muted small-note">
+            This QR contains only your Hacash address. Transfers from other networks require a bridge.
+          </p>
+          {address && (
+            <PaymentQrDisplay
+              key={address}
+              address={address}
+              addressOnly
+              hideAddress={hideAddresses}
+              caption="Hacash mainnet address"
+            />
+          )}
+          <div className="address-box">
+            <code>{maskAddress(address, hideAddresses)}</code>
+          </div>
+          {address && !hideAddresses && (
+            <button type="button" className="primary" disabled={busy} onClick={onCopyAddress}>
+              Copy Hacash address
             </button>
           )}
         </div>

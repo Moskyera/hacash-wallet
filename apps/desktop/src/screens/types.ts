@@ -7,6 +7,7 @@ export type Screen =
   | "fastpay"
   | "receive"
   | "history"
+  | "fullnode"
   | "advanced"
   | "settings"
   | "security"
@@ -39,6 +40,7 @@ export const NAV_GROUPS: { id: "wallet" | "tools" | "control"; items: NavItem[] 
   {
     id: "tools",
     items: [
+      { id: "fullnode", mark: "⬡" },
       { id: "messages", mark: "✉" },
       { id: "quantum", mark: "◇" },
       { id: "airgap", mark: "▣" },

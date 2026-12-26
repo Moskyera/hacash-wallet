@@ -486,15 +486,19 @@
 }
 
 .sidebar .brand {
-  min-height: 52px;
-  gap: 10px;
+  flex-direction: row;
+  align-items: center;
+  min-height: 62px;
+  gap: 11px;
+  padding: 0 2px 10px;
 }
 
 .sidebar .brand .wallet-logo-sm {
-  width: 42px;
-  height: 42px;
-  max-width: 42px;
-  max-height: 42px;
+  width: 52px;
+  height: 52px;
+  max-width: 52px;
+  max-height: 52px;
+  border-radius: 10px;
 }
 
 .brand-copy {
@@ -504,13 +508,13 @@
 
 .brand-copy strong {
   color: #f5f5f5;
-  font-size: 13px;
+  font-size: 15px;
   letter-spacing: 0.03em;
 }
 
 .brand-copy span {
-  color: #898989;
-  font-size: 9px;
+  color: #aaa;
+  font-size: 10px;
 }
 
 .sidebar > .wallet-space-switcher {
@@ -748,10 +752,70 @@
   box-shadow: 0 0 0 3px rgb(245 166 35 / 12%);
 }
 
-@media (width <= 1100px) {
-  .desktop-topbar-status {
-    display: none;
-  }
+@media (width <= 1200px) {
+  .desktop-topbar { gap: 12px; padding-inline: 20px; }
+  .desktop-topbar-status .desktop-topbar-pill:last-child { display: none; }
+  .desktop-topbar-address { max-width: 132px; }
+}
+@media (width <= 1010px) {
+  .desktop-topbar-address { display: none; }
+  .desktop-topbar-actions, .desktop-topbar-status { gap: 4px; }
+  .desktop-topbar-button, .desktop-topbar-pill { padding-inline: 7px; }
+}
+
+.dashboard-page .how-it-works-prompt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 22px;
+  row-gap: 5px;
+  border: 1px solid var(--hpay-line);
+  background: #0c0c0c;
+  border-radius: 12px;
+  padding: 14px 18px;
+  margin: 0 0 14px;
+}
+.dashboard-page .how-it-works-prompt h2 { font-size: 15px; margin: 0; }
+.dashboard-page .how-it-works-prompt p { grid-column: 1; margin: 0; font-size: 12px; line-height: 1.5; }
+.dashboard-page .how-it-works-prompt .primary { grid-column: 2; grid-row: 1; }
+.dashboard-page .how-it-works-prompt button { margin: 0; font-size: 12px; padding: 7px 10px; height: auto; min-height: 0; }
+.dashboard-page .how-it-works-actions { display: flex; gap: 6px; justify-content: center; }
+.dashboard-page .how-it-works-actions button { background: transparent; border: 0; padding: 5px; color: var(--muted); }
+.dashboard-page .how-it-works-actions button:hover { color: var(--text); }
+.dashboard-portfolio-card .balance-total-card {
+  background: radial-gradient(ellipse at 2% 0%, #271e10 0%, transparent 76%), #090909;
+  justify-content: flex-start;
+  gap: 16px;
+  padding: 20px;
+}
+.dashboard-portfolio-card .balance-portfolio-total { margin: 8px 0 0; }
+.dashboard-portfolio-card .balance-primary-value { font-size: clamp(26px, 2.75vw, 40px); overflow-wrap: anywhere; }
+.portfolio-shortcuts { display: flex; gap: 8px; margin-top: 6px; }
+.portfolio-shortcuts button {
+  flex: 1; font: inherit; font-size: 13px; font-weight: 650; margin: 0; padding: 11px 6px;
+  cursor: pointer; border-radius: 9px; border: 1px solid #393227; color: var(--text); background: #191816;
+}
+.portfolio-shortcuts button:hover { border-color: var(--accent); }
+.portfolio-shortcuts .primary { background: #ffb437; color: #14100b; }
+.portfolio-shortcuts .primary:hover { background: #ffc96e; }
+button.portfolio-connection {
+  display: flex; flex-direction: column; gap: 5px; padding: 14px 0 0;
+  margin: auto 0 0; text-align: left; width: 100%; background: transparent;
+  border: 0; border-top: 1px solid var(--hpay-line); border-radius: 0;
+}
+.portfolio-connection .connection-title { display: flex; width: 100%; justify-content: space-between; font-size: 13px; font-weight: 600; }
+.connection-title span:last-child, button.portfolio-connection:hover { color: var(--accent); }
+.portfolio-connection .connection-detail { font-size: 12px; color: var(--muted); font-weight: normal; }
+.dashboard-portfolio-card .balance-asset-card { min-height: 142px; gap: 2px; padding: 14px 16px; }
+.dashboard-portfolio-card .balance-asset-card .amount { font-size: 20px; overflow-wrap: anywhere; }
+.dashboard-portfolio-card .balance-asset-card .asset-trend { height: 22px; }
+.dashboard-portfolio-card .balance-asset-card .balance-asset-unit-price::before { content: "Unit price  "; }
+@media (width <= 1080px) {
+  .dashboard-portfolio-card .balance-total-card { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; min-height: 0; }
+  .dashboard-portfolio-card .balance-portfolio-header { grid-row: 1; grid-column: 1; }
+  .dashboard-portfolio-card .balance-portfolio-total { grid-row: 2; grid-column: 1; }
+  .portfolio-shortcuts { grid-row: 1; grid-column: 2; margin-top: 0; }
+  button.portfolio-connection { grid-column: 2; grid-row: 2; }
 }
 
 /*

@@ -11,7 +11,9 @@ import BalanceOverview from "../components/BalanceOverview";
 import HacdDappConnect from "../components/HacdDappConnect";
 import { formatInvokeError } from "../formatInvokeError";
 import { useLocale } from "../locale";
-import { formatHacMei, maskHash } from "../privacy";
+import { maskHash } from "../privacy";
+import { formatTxAmount } from "../husd";
+import WalletConnection from "../components/WalletConnection";
 import { formatCountdown, type Screen } from "./types";
 
 type Props = {
@@ -93,6 +95,16 @@ export default function HomeScreen({
       <div className="dashboard-grid">
         <article className="dashboard-card dashboard-portfolio-card">
           <BalanceOverview
+            networkMode={status?.network_mode}
+            shortcuts={
+              <>
+                <div className="portfolio-shortcuts">
+                  {!status?.watch_only && <button className="primary" type="button" onClick={() => onNavigate("send")}>↑ Send</button>}
+                  <button type="button" onClick={() => onNavigate("receive")}>↓ Receive</button>
+                </div>
+                <WalletConnection status={status} onOpen={() => onNavigate("fullnode")} />
+              </>
+            }
             assets={assets}
             trends={assetTrends}
             hideBalances={hideBalances}
@@ -117,13 +129,13 @@ export default function HomeScreen({
               {history.slice(0, 5).map((row) => (
                 <div className="dashboard-activity-row" key={`${row.tx_hash}-${row.timestamp}`}>
                   <span className={`activity-mark activity-${row.status ?? "pending"}`} aria-hidden>
-                    {row.rail === "fast_pay" ? "FP" : "L1"}
+                    {row.rail === "L2Fast" ? "FP" : "L1"}
                   </span>
                   <div>
-                    <strong>{row.summary || row.rail}</strong>
+                    <strong>{hideBalances || hideAddresses ? row.rail : row.summary || row.rail}</strong>
                     <small>{row.timestamp}</small>
                   </div>
-                  <span className="activity-amount">{formatHacMei(row.amount_mei)} HAC</span>
+                  <span className="activity-amount">{formatTxAmount(row, hideBalances, status?.network_mode)}</span>
                 </div>
               ))}
             </div>

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Html5Qrcode } from "html5-qrcode";
-import { parsePaymentQr, type PaymentQrPayload } from "../paymentQr";
+import { isValidHacashAddress, parsePaymentQr, type PaymentQrPayload } from "../paymentQr";
 
 type Props = {
   mountId?: string;
   onDetected: (payload: PaymentQrPayload) => void;
   onError: (message: string) => void;
   disabled?: boolean;
+  addressOnly?: boolean;
 };
 
 export default function PaymentQrScanner({
@@ -14,6 +15,7 @@ export default function PaymentQrScanner({
   onDetected,
   onError,
   disabled = false,
+  addressOnly = false,
 }: Props) {
   const [scanning, setScanning] = useState(false);
   const [pasteInput, setPasteInput] = useState("");
@@ -40,6 +42,10 @@ export default function PaymentQrScanner({
 
   function ingest(text: string) {
     if (handledRef.current) return;
+    if (addressOnly && !isValidHacashAddress(text.replace(/^hacash:/i, ""))) {
+      onError("Use a Hacash address QR without a payment amount or other parameters.");
+      return;
+    }
     const payload = parsePaymentQr(text);
     if (!payload) {
       onError("Not a Hacash payment QR. expected address or hacash:… URI.");
@@ -87,11 +93,11 @@ export default function PaymentQrScanner({
         </button>
       </div>
       <div id={mountId} className={`qr-reader ${scanning ? "active" : ""}`} />
-      <label className="muted small-note">Or paste payment URI / address</label>
+      <label className="muted small-note">{addressOnly ? "Or paste a Hacash address" : "Or paste payment URI / address"}</label>
       <textarea
         value={pasteInput}
         onChange={(e) => setPasteInput(e.target.value)}
-        placeholder="hacash:1ABC…?amount=10"
+        placeholder={addressOnly ? "1ABC…" : "hacash:1ABC…?amount=10"}
         rows={2}
         disabled={disabled}
       />

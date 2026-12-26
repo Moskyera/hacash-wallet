@@ -11,13 +11,15 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import type { NodeSupervisorReport } from "./api";
-import { mountComponent, settle } from "./domHarness";
+import { click, mountComponent, settle } from "./domHarness";
+import { canAdoptNode, formatStorage, walletNodeLabel } from "./nodeSupervisor";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => undefined),
 }));
 
 const { default: NodeSupervisorPanel } = await import("./components/NodeSupervisorPanel");
+const { default: FullNodeScreen } = await import("./screens/FullNodeScreen");
 
 const MAINNET_BLOCK_ONE =
   "001e231cb03f9938d54f04407797b8188f0375eb10f0bcb426dccae87dcadb56";
@@ -64,6 +66,131 @@ const BASE: NodeSupervisorReport = {
   offers: [],
   api_port_holder: { holder: "not_checked" },
 };
+
+const READY: NodeSupervisorReport = {
+  ...BASE, ours: true, state: "ready", fresh: true, can_stop: true,
+  binary: { ...BASE.binary, source: "bundled", path: "C:\\HPAY\\hacash\\fullnode.exe", version: "full node v1.4.1" },
+  api_port_holder: { holder: "our_child", pid: 72 },
+  profile: "official_1_4_1", peers_total: 12, storage_bytes: 8 * 1024 ** 3,
+  anchor: "confirmed", height: 810101, tip_age_seconds: 64,
+};
+
+async function monitor(current: () => NodeSupervisorReport, active = "http://nodeapi.hacash.org") {
+  const core = await import("@tauri-apps/api/core");
+  const invoke = vi.mocked(core.invoke);
+  invoke.mockReset().mockImplementation(async (name) => {
+    if (name === "wallet_node_auto_start") return false as never;
+    if (name === "wallet_node_supervisor_stop") {
+      return { ...BASE, binary: READY.binary, can_start: true } as never;
+    }
+    return current() as never;
+  });
+  const onSave = vi.fn();
+  const onError = vi.fn();
+  const props = {
+    busy: false, onSave, onError, onInfo: vi.fn(), onSettings: vi.fn(),
+    status: { node_url: active, network_mode: "mainnet" },
+    settings: { node_fallback_urls: ["https://backup.example"], auto_node_failover: false },
+  } as unknown as Parameters<typeof FullNodeScreen>[0];
+  const mounted = mountComponent(<FullNodeScreen {...props} />);
+  await settle();
+  return { ...mounted, onSave, onError, invoke };
+}
+
+describe("Full Node Wallet route and process controls", () => {
+  it("uses the API selected in the wallet independently of a running local node", async () => {
+    const view = await monitor(() => READY);
+    expect(view.text()).toContain("Light Wallet");
+    expect(view.text()).toContain("8 GiB");
+    expect(view.text()).toContain("Peers12");
+    expect(view.onSave).not.toHaveBeenCalled();
+    click(view.button("Use my full node")!);
+    await settle();
+    expect(view.onSave).toHaveBeenCalledWith(READY.api_url, ["https://backup.example"], false);
+    view.unmount();
+  });
+
+  it("rechecks the process and refuses a changed owner between display and click", async () => {
+    let report = READY;
+    const view = await monitor(() => report);
+    report = { ...READY, api_port_holder: { holder: "our_child", pid: 84 } };
+    click(view.button("Use my full node")!);
+    await settle();
+    expect(view.onSave).not.toHaveBeenCalled();
+    expect(view.onError).toHaveBeenCalledWith(expect.stringContaining("status changed"));
+    view.unmount();
+  });
+
+  it("rejects unauthenticated, stale, isolated, foreign and wrong-network reports", () => {
+    for (const change of [
+      { ours: false }, { state: "foreign" }, { state: "catching_up" }, { fresh: false },
+      { peers_total: 0 }, { anchor: "wrong" }, { anchor: "not_yet_available" },
+      { api_port_holder: { holder: "bound_by_unknown" } }, { api_url: "http://example.test" },
+    ] satisfies Partial<NodeSupervisorReport>[]) {
+      expect(canAdoptNode({ ...READY, ...change })).toBe(false);
+    }
+    expect(formatStorage(null)).toBe("—");
+    expect(formatStorage(0)).toBe("0 B");
+    expect(walletNodeLabel("http://127.0.0.1:8080")).toBe("Local API");
+    expect(walletNodeLabel("https://127.0.0.1.example.org")).toBe("Custom node");
+  });
+
+  it("discloses the public HTTP connection before leaving the local route", async () => {
+    const view = await monitor(() => READY, READY.api_url);
+    click(view.button("Switch to Light Wallet")!);
+    expect(view.text()).toContain("unencrypted HTTP");
+    expect(view.onSave).not.toHaveBeenCalled();
+    click(view.button("Use public node")!);
+    expect(view.onSave).toHaveBeenCalledWith("http://nodeapi.hacash.org", ["https://backup.example"], false);
+    view.unmount();
+  });
+
+  it("saves the opt-in preference independently and restarts only after stopping", async () => {
+    const view = await monitor(() => READY);
+    const toggle = view.input(".node-startup input")!;
+    expect(toggle.checked).toBe(false);
+    click(toggle);
+    await settle();
+    expect(view.invoke).toHaveBeenCalledWith("wallet_set_node_auto_start", { enabled: true });
+    expect(toggle.checked).toBe(true);
+    click(view.button("Restart")!);
+    await settle();
+    expect(view.invoke.mock.calls.map(([name]) => name).slice(-2)).toEqual([
+      "wallet_node_supervisor_stop", "wallet_node_supervisor_start",
+    ]);
+    expect(view.onSave).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it("aborts restart when the stop could not finish cleanly", async () => {
+    const view = await monitor(() => READY);
+    view.invoke.mockResolvedValueOnce({
+      ...BASE, binary: READY.binary, can_start: true, stopped_hard: true,
+    } as never);
+    click(view.button("Restart")!);
+    await settle();
+    expect(view.invoke.mock.calls.map(([name]) => name)).not.toContain("wallet_node_supervisor_start");
+    expect(view.button("Start my node")).toBeTruthy();
+    view.unmount();
+  });
+
+  it("clears an old ready report and disables switching when a later poll fails", async () => {
+    vi.useFakeTimers();
+    const view = await monitor(() => READY);
+    try {
+      expect(view.button("Use my full node")?.disabled).toBe(false);
+      view.invoke.mockRejectedValueOnce(new Error("Cannot read status"));
+      vi.advanceTimersByTime(3000);
+      await settle();
+      expect(view.text()).toContain("Status unavailable");
+      expect(view.text()).not.toContain("Peers12");
+      expect(view.button("Use my full node")?.disabled).toBe(true);
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+    }
+  });
+});
 
 /**
  * The panel polls on mount, so the report reaches the screen the way it really

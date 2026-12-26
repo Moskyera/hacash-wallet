@@ -1,52 +1,17 @@
-# Generate HPAY Wallet desktop launcher icons from the shared mark-only artwork.
-$ErrorActionPreference = "Stop"
-$desktop = Split-Path -Parent $MyInvocation.MyCommand.Path
-$icons = Join-Path $desktop "src-tauri\icons"
-$srcIcon = Join-Path $desktop "..\..\packages\wallet-ui\src\assets\hpay-mark.png"
-$appIcon = Join-Path $icons "app-icon.png"
-$fillRatio = 0.88
+# Package the same mark that WalletLogo uses, including its original margins.
+$ErrorActionPreference = 'Stop'
+$icons = Join-Path $PSScriptRoot 'src-tauri/icons'
+$mark = Join-Path $PSScriptRoot '../../packages/wallet-ui/src/assets/hpay-mark.png'
+$cli = Join-Path $PSScriptRoot 'node_modules/@tauri-apps/cli/tauri.js'
+$generated = Join-Path $PSScriptRoot '../../target/hpay-desktop-icons'
+if (-not (Test-Path -LiteralPath $cli)) { throw 'Install desktop dependencies before generating HPAY icons.' }
 
-Add-Type -AssemblyName System.Drawing
-
-function New-SquareBitmap([int]$size, [System.Drawing.Color]$clear) {
-    $bmp = New-Object System.Drawing.Bitmap $size, $size
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
-    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-    $g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
-    $g.Clear($clear)
-    return @{ Bitmap = $bmp; Graphics = $g }
-}
-
-function Draw-FullImage(
-    [System.Drawing.Graphics]$g,
-    [System.Drawing.Image]$src,
-    [int]$canvasSize,
-    [double]$fill
-) {
-    $target = [int][Math]::Floor($canvasSize * $fill)
-    $scale = [Math]::Min($target / $src.Width, $target / $src.Height)
-    $w = [int][Math]::Round($src.Width * $scale)
-    $h = [int][Math]::Round($src.Height * $scale)
-    $x = [int][Math]::Round(($canvasSize - $w) / 2)
-    $y = [int][Math]::Round(($canvasSize - $h) / 2)
-    $dstRect = New-Object System.Drawing.Rectangle $x, $y, $w, $h
-    $g.DrawImage($src, $dstRect)
-}
-
-$size = 1024
-$srcBmp = New-Object System.Drawing.Bitmap $srcIcon
-Write-Host "Source artwork: $($srcBmp.Width)x$($srcBmp.Height)" -ForegroundColor Cyan
-
-$appCanvas = New-SquareBitmap $size ([System.Drawing.Color]::FromArgb(255, 0, 0, 0))
-Draw-FullImage $appCanvas.Graphics $srcBmp $size $fillRatio
-$appCanvas.Bitmap.Save($appIcon, [System.Drawing.Imaging.ImageFormat]::Png)
-$appCanvas.Graphics.Dispose(); $appCanvas.Bitmap.Dispose()
-$srcBmp.Dispose()
-Write-Host "Wrote $appIcon" -ForegroundColor Green
-
-Set-Location $desktop
-yarn tauri icon "src-tauri/icons/icon-manifest.json"
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-Write-Host "Desktop launcher icon set generated (icon.ico / icon.icns / icon.png)." -ForegroundColor Green
+# The desktop build consumes the top-level files only. Keep the separate mobile
+# icon set, safe area and adaptive launcher resources under apps/mobile.
+Copy-Item -LiteralPath $mark -Destination (Join-Path $icons 'app-icon.png')
+node $cli icon (Join-Path $icons 'icon-manifest.json') --output $generated
+if ($LASTEXITCODE -ne 0) { throw 'Failed to generate desktop icons.' }
+Get-ChildItem -LiteralPath $generated -File | Where-Object {
+    $_.Extension -in @('.png', '.ico', '.icns')
+} | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $icons }
+Write-Host 'HPAY desktop icons generated from the shared wallet mark.'

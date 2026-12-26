@@ -1,8 +1,10 @@
 import { useState } from "react";
+import type { WalletStatus } from "../api";
 import ReceivePanel from "../components/ReceivePanel";
 
 type Props = {
   address?: string | null;
+  networkMode?: WalletStatus["network_mode"];
   ownedHacdNames?: string[];
   hideAddresses: boolean;
   clipboardSecs: number;
@@ -13,6 +15,7 @@ type Props = {
 
 export default function ReceiveScreen({
   address,
+  networkMode,
   ownedHacdNames,
   hideAddresses,
   clipboardSecs,
@@ -26,7 +29,9 @@ export default function ReceiveScreen({
     <section className="panel">
       <h2>Receive</h2>
       <ReceivePanel
+        key={networkMode}
         address={address}
+        networkMode={networkMode}
         ownedHacdNames={ownedHacdNames}
         receiveAmount={receiveQrAmount}
         setReceiveAmount={setReceiveQrAmount}

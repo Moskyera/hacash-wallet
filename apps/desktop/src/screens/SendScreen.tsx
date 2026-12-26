@@ -99,7 +99,7 @@ export default function SendScreen({
   onNotify,
   onSent,
 }: Props) {
-  const [sendAsset, setSendAsset] = useState<PaymentAsset>("HAC");
+  const [sendAsset, setSendAsset] = useState<PaymentAsset | "HUSD">("HAC");
   /**
    * The condition that stops this screen, known before anything is typed.
    *
@@ -177,6 +177,20 @@ export default function SendScreen({
         >
           HACD
         </button>
+        {status?.network_mode === "mainnet" && (
+          <button
+            type="button"
+            className={sendAsset === "HUSD" ? "selected" : ""}
+            aria-pressed={sendAsset === "HUSD"}
+            disabled={busy}
+            onClick={() => {
+              setSendAsset("HUSD");
+              clearPreview();
+            }}
+          >
+            HUSD
+          </button>
+        )}
         <button
           type="button"
           className={sendAsset === "BTC" ? "selected" : ""}
@@ -199,10 +213,15 @@ export default function SendScreen({
         </button>
       </div>
 
-      {sendAsset === "HIP20" ? (
+      {sendAsset === "HIP20" || sendAsset === "HUSD" ? (
         <NativeAssetSendPanel
-          active={active && sendAsset === "HIP20"}
-          assets={assets?.native_assets ?? []}
+          key={`${sendAsset}-${status?.network_mode}-${status?.address}`}
+          active={active}
+          mode={sendAsset}
+          networkMode={status?.network_mode}
+          address={status?.address}
+          blocked={!!sendBlocked}
+          assets={assets?.native_assets_available === false ? undefined : assets?.native_assets}
           busy={busy}
           setBusy={setBusy}
           nativeBioAvailable={nativeBioAvailable}

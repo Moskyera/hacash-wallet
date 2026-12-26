@@ -1,0 +1,77 @@
+.husd-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+}
+
+.husd-identity .husd-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  background: #102921;
+  border: 1px solid #31735d;
+  border-radius: 50%;
+  color: #97edc6;
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: -0.05em;
+}
+
+.husd-identity strong {
+  font-size: 13px;
+  letter-spacing: 0.045em;
+}
+
+.husd-identity .husd-serial {
+  margin-left: 7px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.husd-identity small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.balance-asset-card.balance-asset-card-husd {
+  border-color: #28443a;
+  min-width: 0;
+  text-align: left;
+  align-items: stretch;
+}
+
+.balance-asset-card-husd .amount {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.balance-asset-card-husd .husd-network {
+  margin-top: auto;
+  padding-top: 8px;
+  font-size: 11px;
+  color: #97edc6;
+}
+
+.display-toggle.send-asset-toggle {
+  flex-wrap: wrap;
+}
+
+.husd-send .husd-amount {
+  font-variant-numeric: tabular-nums;
+}
+
+.husd-send .preview-card code {
+  overflow-wrap: anywhere;
+}
+
+.husd-send .collapse-toggle { margin: 0 0 14px; }
+.husd-receive .qr-card { max-width: 278px; margin: 0 auto; padding: 16px; }
+.husd-receive .qr-card .muted { color: #333; }
+.husd-receive .address-box { margin: 16px 0 10px; text-align: center; }
+.husd-receive > .primary { display: block; margin-inline: auto; }

@@ -15,6 +15,7 @@ import {
 
 type Props = {
   busy: boolean;
+  onSetupNode?: (enabled: boolean) => void;
   onCreate: (passphrase: string) => void;
   onImport: (seed: string, passphrase: string, expectedAddress: string) => void;
   onImportBackup: (
@@ -28,12 +29,14 @@ type Props = {
 
 export default function WelcomeScreen({
   busy,
+  onSetupNode,
   onCreate,
   onImport,
   onImportBackup,
   onWatchOnly,
 }: Props) {
   const [welcomeTab, setWelcomeTab] = useState<WelcomeTab>("create");
+  const [fullNode, setFullNode] = useState(false);
   const [passphrase, setPassphrase] = useState("");
   const [importSeed, setImportSeed] = useState("");
   const [importExpectedAddress, setImportExpectedAddress] = useState("");
@@ -74,6 +77,28 @@ export default function WelcomeScreen({
             Encrypted keys on device. Fast Pay when available, otherwise on-chain.
           </p>
         </div>
+
+        {onSetupNode && (
+          <div className="node-onboarding">
+            <div className="display-toggle" role="group" aria-label="Connection setup">
+              <button type="button" disabled={busy} aria-pressed={!fullNode}
+                className={!fullNode ? "selected" : ""}
+                onClick={() => { setFullNode(false); onSetupNode(false); }}>
+                Light Wallet
+              </button>
+              <button type="button" disabled={busy} aria-pressed={fullNode}
+                className={fullNode ? "selected" : ""}
+                onClick={() => { setFullNode(true); onSetupNode(true); }}>
+                Set up Full Node
+              </button>
+            </div>
+            <p className="muted" aria-live="polite">
+              {fullNode
+                ? "After you unlock, start and sync a local node. HPAY will use the configured node, which may be public, until you switch."
+                : "Use the configured node without downloading the blockchain. You can run your own node later."}
+            </p>
+          </div>
+        )}
 
         <div className="display-toggle welcome-tabs">
           <button

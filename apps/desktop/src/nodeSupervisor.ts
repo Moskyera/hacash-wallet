@@ -21,12 +21,51 @@
  *    chain of its own look identical: both show a climbing height. So the
  *    screen always names which chain is being watched, by the pinned block one
  *    hash, and says so while the height is still climbing rather than after.
- * 4. Nothing here says the wallet ships a node, because it does not yet.
+ * 4. Only a binary the supervisor reports as bundled gets that label.
  */
+import { isOfficialNodeUrl } from "@hacash/wallet-ui";
 import type { SyncSample } from "@hacash/wallet-ui";
 import type { NodeSupervisorReport, NodeSupervisorState } from "./api";
 
 export type Tone = "ok" | "warn" | "bad" | "idle" | "busy";
+
+/** The selected route is not evidence that a node is reachable or current. */
+export function walletNodeLabel(raw: string | undefined): string {
+  if (!raw) return "Checking route";
+  if (isOfficialNodeUrl(raw)) return "Public node";
+  try {
+    const url = new URL(raw);
+    if (["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) return "Local API";
+  } catch {
+    return "Check settings";
+  }
+  return "Custom node";
+}
+
+export function peerCount(report: NodeSupervisorReport): number | null {
+  if (report.peers_total != null) return report.peers_total;
+  if (report.peers_inbound == null || report.peers_outbound == null) return null;
+  return report.peers_inbound + report.peers_outbound;
+}
+
+export function canAdoptNode(report: NodeSupervisorReport): boolean {
+  return report.ours && report.state === "ready" && report.anchor === "confirmed"
+    && report.fresh === true && report.api_port_holder.holder === "our_child"
+    && report.api_url === `http://127.0.0.1:${report.api_port}`
+    && peerCount(report) !== 0;
+}
+
+export function formatStorage(bytes: number | null | undefined): string {
+  if (bytes == null || !Number.isSafeInteger(bytes) || bytes < 0) return "—";
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[unit]}`;
+}
 
 export type NodeSupervisorView = {
   state: NodeSupervisorState;
@@ -108,7 +147,10 @@ export function progressLine(report: NodeSupervisorReport): string | null {
     return `At block ${height.toLocaleString()}. Its newest block is ${describeAge(age)} old, and it counts anything under ${describeAge(report.max_tip_age_seconds ?? 3600)} as current.`;
   }
   if (report.state === "ready" && report.height !== null && report.height !== undefined) {
-    return `At block ${report.height.toLocaleString()}, which arrived ${describeAge(report.tip_age_seconds ?? 0)} ago.`;
+    const age = report.tip_age_seconds;
+    return age == null
+      ? `At block ${report.height.toLocaleString()}. Its age is unavailable.`
+      : `At block ${report.height.toLocaleString()}, which arrived ${describeAge(age)} ago.`;
   }
   return null;
 }

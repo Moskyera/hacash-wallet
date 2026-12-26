@@ -1,11 +1,13 @@
-import { TxRecord } from "../api";
+import type { TxRecord, WalletStatus } from "../api";
 import TxStatusMark from "../components/TxStatusMark";
 import { canOpenTxInExplorer } from "../explorer";
-import { formatHacMei, maskAddress, maskHash } from "../privacy";
+import { maskAddress, maskHash } from "../privacy";
+import { formatTxAmount } from "../husd";
 import { openTxInExplorer } from "../txHistory";
 
 type Props = {
   txHistory: TxRecord[];
+  networkMode?: WalletStatus["network_mode"];
   hideAddresses: boolean;
   hideBalances: boolean;
   onNotify: (msg: string, kind: "error" | "info" | "success") => void;
@@ -17,7 +19,7 @@ function railLabel(rail: string): string {
   return rail;
 }
 
-export default function HistoryScreen({ txHistory, hideAddresses, hideBalances, onNotify }: Props) {
+export default function HistoryScreen({ txHistory, networkMode, hideAddresses, hideBalances, onNotify }: Props) {
   return (
     <section className="panel panel-wide">
       <h2>Transaction history</h2>
@@ -59,7 +61,7 @@ export default function HistoryScreen({ txHistory, hideAddresses, hideBalances, 
                     <td>
                       <code>{maskAddress(tx.to, hideAddresses)}</code>
                     </td>
-                    <td>{hideBalances ? "•••• HAC" : `${formatHacMei(tx.amount_mei)} HAC`}</td>
+                    <td>{formatTxAmount(tx, hideBalances, networkMode)}</td>
                     <td>
                       <code>{maskHash(tx.tx_hash, hideAddresses)}</code>
                     </td>

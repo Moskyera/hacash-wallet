@@ -90,7 +90,7 @@ export default function DualWorkspaceScreen({
             <h2>My Wallet</h2>
             <span className="workspace-tag">Open</span>
           </header>
-          <BalanceOverview assets={assets} trends={assetTrends} hideBalances={hideBalances} />
+          <BalanceOverview networkMode={status?.network_mode} assets={assets} trends={assetTrends} hideBalances={hideBalances} />
           <div className="workspace-actions">
             <button type="button" onClick={() => onNavigate("send")}>Send</button>
             <button type="button" onClick={() => onNavigate("receive")}>Receive</button>

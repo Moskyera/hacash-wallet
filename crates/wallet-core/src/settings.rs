@@ -353,6 +353,9 @@ pub struct WalletSettings {
     /// account on a shared machine could overwrite.
     #[serde(default)]
     pub node_binary_path: Option<String>,
+    /// Explicit opt-in. The desktop supervisor stops the child on wallet exit.
+    #[serde(default)]
+    pub node_auto_start: bool,
 }
 
 impl Default for WalletSettings {
@@ -380,6 +383,7 @@ impl Default for WalletSettings {
             quantum_meta: None,
             quantum_keystore_json: None,
             node_binary_path: None,
+            node_auto_start: false,
         }
     }
 }

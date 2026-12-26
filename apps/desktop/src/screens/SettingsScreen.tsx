@@ -8,7 +8,6 @@ import { open } from "@tauri-apps/plugin-shell";
 import { useEffect, useMemo, useState } from "react";
 import { api, type NodeDiscoveryReport, type WalletSettings } from "../api";
 import AppUpdateSection from "../components/AppUpdateSection";
-import NodeSupervisorPanel from "../components/NodeSupervisorPanel";
 import { formatInvokeError } from "../formatInvokeError";
 import { LanguageSwitcher, useLocale } from "../locale";
 
@@ -18,9 +17,10 @@ type Props = {
   onSave: (nodeUrl: string, fallbackUrls: string[], autoFailover: boolean) => void;
   onInfo: (msg: string) => void;
   onError: (msg: string) => void;
+  onOpenNode?: () => void;
 };
 
-export default function SettingsScreen({ settings, busy, onSave, onInfo, onError }: Props) {
+export default function SettingsScreen({ settings, busy, onSave, onInfo, onError, onOpenNode }: Props) {
   const { t } = useLocale();
   const [nodeUrl, setNodeUrl] = useState(OFFICIAL_NODE_URL);
   const [fallbackText, setFallbackText] = useState("");
@@ -120,12 +120,15 @@ export default function SettingsScreen({ settings, busy, onSave, onInfo, onError
 
       <hr className="divider" />
 
-      {/*
-        Above the node URL box on purpose. The question "which node should I
-        type in here" only exists because the wallet does not run one, so the
-        offer to run one belongs before the box, not after it.
-      */}
-      <NodeSupervisorPanel onInfo={onInfo} onError={onError} />
+      {onOpenNode && (
+        <div className="node-settings-shortcut">
+          <div>
+            <h3>Full Node</h3>
+            <p className="muted">Run a local Hacash node, check sync and select the wallet connection.</p>
+          </div>
+          <button type="button" disabled={busy} onClick={onOpenNode}>Manage node</button>
+        </div>
+      )}
 
       <hr className="divider" />
 

@@ -63,7 +63,19 @@ pub fn run() {
                 .map_err(|error| format!("backup restore recovery: {error}"))?;
             let mut svc = WalletService::new(node_override, None).map_err(|e| e.to_string())?;
             svc.warm_vault_cache().map_err(|e| e.to_string())?;
-            app.manage(AppState::new(svc));
+            let settings = svc.get_settings();
+            let start_node = settings.node_auto_start && settings.network_mode == "mainnet"
+                && settings.hardware_signing_mode != "airgap_only";
+            let state = AppState::new(svc);
+            let node = state.node.clone();
+            app.manage(state);
+            if start_node {
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = wallet_tauri_common::desktop_node::sync_managed_node(&node).await {
+                        tracing::warn!(%error, "Local node auto-start skipped");
+                    }
+                });
+            }
             let agent_root = hacash_wallet_core::paths::wallet_data_root().join("agent-wallets");
             app.manage(AgentAppState::open(agent_root));
             let handle = app.handle().clone();
@@ -91,6 +103,8 @@ pub fn run() {
             wallet_tauri_common::desktop_commands::wallet_update_dust_whisper_settings_desktop,
             wallet_tauri_common::desktop_commands::wallet_relay_endpoint,
             wallet_tauri_common::desktop_commands::wallet_node_supervisor_status,
+            wallet_tauri_common::desktop_commands::wallet_node_auto_start,
+            wallet_tauri_common::desktop_commands::wallet_set_node_auto_start,
             wallet_tauri_common::desktop_commands::wallet_node_supervisor_start,
             wallet_tauri_common::desktop_commands::wallet_node_supervisor_stop,
             wallet_tauri_common::desktop_commands::wallet_node_supervisor_set_binary,

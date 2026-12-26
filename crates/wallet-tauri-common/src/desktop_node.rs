@@ -35,6 +35,7 @@ use std::io::{BufRead, BufReader};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -43,6 +44,10 @@ use hacash_wallet_core::node_discovery::MAINNET_BLOCK_ONE_HASH;
 use hacash_wallet_core::paths::wallet_data_root;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+mod official;
+pub use official::NodeProfile;
+use official::{OfficialReading, configuration, verify_automatic_binary};
 
 // ---------------------------------------------------------------------------
 // The numbers this supervisor is built around, each one measured rather than
@@ -184,6 +189,11 @@ fn port_from_env(key: &str, fallback: u16) -> u16 {
 /// and the node would then resolve a shorter directory than the one we asked
 /// for without saying anything. Refuse to write it rather than find out later.
 pub fn ini_value_survives_the_parser(value: &str) -> Result<(), String> {
+    if value.contains(['\r', '\n', '\0']) || value.trim() != value {
+        return Err(
+            "The chain folder must fit on one line without leading or trailing spaces.".into(),
+        );
+    }
     let mut previous_is_space = true;
     for character in value.chars() {
         if (character == ';' || character == '#') && previous_is_space {
@@ -288,20 +298,24 @@ pub enum ConfigWrite {
 /// different failures and only one of them is recoverable.
 pub fn write_node_config(path: &Path, plan: &NodeConfigPlan) -> Result<ConfigWrite, String> {
     let desired = render_node_config(plan)?;
+    write_rendered_config(path, &desired)
+}
+
+fn write_rendered_config(path: &Path, desired: &str) -> Result<ConfigWrite, String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| format!("cannot create {parent:?}: {error}"))?;
     }
     match fs::read_to_string(path) {
-        Ok(existing) => match judge_existing_config(path, &existing, &desired) {
+        Ok(existing) => match judge_existing_config(path, &existing, desired) {
             Some(verdict) => Ok(verdict),
             None => {
-                fs::write(path, stamp(&desired))
+                fs::write(path, stamp(desired))
                     .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
                 Ok(ConfigWrite::Rewritten)
             }
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            fs::write(path, stamp(&desired))
+            fs::write(path, stamp(desired))
                 .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
             Ok(ConfigWrite::Written)
         }
@@ -360,9 +374,7 @@ pub fn inspect_node_config(path: &Path, plan: &NodeConfigPlan) -> Option<ConfigW
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NodeBinarySource {
-    /// Shipped inside the installer. Nothing produces this yet: bundling is a
-    /// separate pass, and this arm exists so that pass changes the installer
-    /// and one search entry and nothing else in this file.
+    /// Shipped inside the installer and checked against the build's digest.
     Bundled,
     /// The person pointed at it.
     Picked,
@@ -382,6 +394,7 @@ pub struct NodeBinaryReport {
     pub source: Option<NodeBinarySource>,
     pub version: Option<String>,
     pub database_type: Option<u32>,
+    pub backend: Option<String>,
     /// Every path looked at, and what was found there. "We looked here" is the
     /// difference between a dead end and something a person can fix.
     pub searched: Vec<SearchedPath>,
@@ -458,6 +471,7 @@ pub fn node_binary_search_paths(picked: Option<&Path>) -> Vec<(NodeBinarySource,
 pub struct NodeBinaryProbe {
     pub version: String,
     pub database_type: Option<u32>,
+    pub backend: Option<String>,
     pub line: String,
 }
 
@@ -472,20 +486,21 @@ pub fn parse_version_line(text: &str) -> Option<NodeBinaryProbe> {
         .to_string();
     let after = line.trim_start().strip_prefix("[Version]")?.trim();
     let version = after.split(',').next().unwrap_or(after).trim().to_string();
-    let database_type = line
-        .split("database type:")
-        .nth(1)
-        .and_then(|tail| {
-            tail.trim()
-                .trim_end_matches('.')
-                .split_whitespace()
-                .next()
-                .map(str::to_string)
+    let field = |key| {
+        line.split(',').find_map(|part| {
+            part.trim()
+                .strip_prefix(key)
+                .map(|s| s.trim().trim_end_matches('.'))
         })
-        .and_then(|digits| digits.trim_end_matches('.').parse::<u32>().ok());
+    };
+    let database_type = field("database type:")
+        .or_else(|| field("database version:"))
+        .and_then(|digits| digits.parse::<u32>().ok());
+    let backend = field("backend:").map(str::to_owned);
     Some(NodeBinaryProbe {
         version,
         database_type,
+        backend,
         line,
     })
 }
@@ -498,31 +513,55 @@ pub fn parse_version_line(text: &str) -> Option<NodeBinaryProbe> {
 /// answers three questions at once: whether it is a fullnode, which version,
 /// and which database type, which is the `state_vN` question.
 pub fn probe_node_binary(path: &Path) -> Result<NodeBinaryProbe, String> {
+    if !path.is_absolute() {
+        return Err("Choose an absolute path to the Hacash fullnode executable.".into());
+    }
     if !path.is_file() {
         return Err("nothing is at this path".to_string());
     }
+    // Both supported versions read the file before opening any database. A
+    // new, unguessable non-existent path also works if a stale probe file exists.
+    let missing = path.with_file_name(format!(".hpay-probe-{}.ini", uuid::Uuid::new_v4()));
     let mut command = Command::new(path);
     command
-        .arg("/hpay-wallet-probe-config-that-does-not-exist.ini")
+        .arg(missing)
+        .env_remove("HACASH_DATA_DIR")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     hide_console(&mut command);
-    let output = command
-        .output()
+    let mut child = command
+        .spawn()
         .map_err(|error| format!("this file could not be run: {error}"))?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(
+                    "The full node did not finish its version check within five seconds.".into(),
+                );
+            }
+        }
+    }
+    let output = child.wait_with_output().map_err(|e| e.to_string())?;
     let text = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    parse_version_line(&text).ok_or_else(|| {
+    let probe = parse_version_line(&text).ok_or_else(|| {
         let first = text
             .lines()
             .find(|line| !line.trim().is_empty())
             .unwrap_or("");
         format!("this is not a Hacash fullnode. It answered: {first}")
-    })
+    })?;
+    official::validate_probe(&probe)?;
+    Ok(probe)
 }
 
 pub fn resolve_node_binary(picked: Option<&Path>) -> NodeBinaryReport {
@@ -533,23 +572,24 @@ pub fn resolve_node_binary(picked: Option<&Path>) -> NodeBinaryReport {
         if chosen.is_some() || picked_problem.is_some() {
             continue;
         }
-        let verdict = match probe_node_binary(&path) {
-            Ok(probe) => {
-                let verdict = format!("{} answered here", probe.version);
-                chosen = Some((source, path.clone(), probe));
-                verdict
-            }
-            Err(reason) => {
-                // THE FALL-THROUGH THAT DOES NOT HAPPEN. A pick that has gone
-                // missing stops the search instead of quietly promoting the
-                // next candidate, because "I chose that one" and "the wallet
-                // ran this other one" must never both be true and unsaid.
-                if source == NodeBinarySource::Picked {
-                    picked_problem = Some(reason.clone());
+        let verdict =
+            match verify_automatic_binary(source, &path).and_then(|()| probe_node_binary(&path)) {
+                Ok(probe) => {
+                    let verdict = format!("{} answered here", probe.version);
+                    chosen = Some((source, path.clone(), probe));
+                    verdict
                 }
-                reason
-            }
-        };
+                Err(reason) => {
+                    // THE FALL-THROUGH THAT DOES NOT HAPPEN. A pick that has gone
+                    // missing stops the search instead of quietly promoting the
+                    // next candidate, because "I chose that one" and "the wallet
+                    // ran this other one" must never both be true and unsaid.
+                    if source == NodeBinarySource::Picked {
+                        picked_problem = Some(reason.clone());
+                    }
+                    reason
+                }
+            };
         searched.push(SearchedPath {
             path: path.display().to_string(),
             source,
@@ -563,6 +603,7 @@ pub fn resolve_node_binary(picked: Option<&Path>) -> NodeBinaryReport {
             source: Some(source),
             version: Some(probe.version),
             database_type: probe.database_type,
+            backend: probe.backend,
             searched,
             picked_path,
             picked_problem,
@@ -572,6 +613,7 @@ pub fn resolve_node_binary(picked: Option<&Path>) -> NodeBinaryReport {
             source: None,
             version: None,
             database_type: None,
+            backend: None,
             searched,
             picked_path,
             picked_problem,
@@ -677,6 +719,9 @@ pub struct NodeObservations {
     pub boot_nodes_connected: Option<usize>,
     /// The answer from `/query/capabilities` on our own node.
     pub capabilities: Option<NodeCapabilities>,
+    /// Read-only v1.4.1 telemetry. This must never imply any signing capabilities.
+    pub official: Option<OfficialReading>,
+    pub api_error: Option<String>,
     pub claim: Option<ClaimVerdict>,
     pub config: Option<ConfigWrite>,
     /// Anything that stopped a start before it began.
@@ -757,6 +802,9 @@ pub struct NodeSupervisorReport {
     /// is not Ready has one.
     pub detail: String,
     pub binary: NodeBinaryReport,
+    pub profile: Option<NodeProfile>,
+    pub peers_total: Option<u64>,
+    pub storage_bytes: Option<u64>,
     pub api_url: String,
     pub api_port: u16,
     pub p2p_port: u16,
@@ -890,6 +938,7 @@ pub fn decide(observed: &NodeObservations, config_path: &str) -> NodeSupervisorR
         source: None,
         version: None,
         database_type: None,
+        backend: None,
         searched: Vec::new(),
         picked_path: None,
         picked_problem: None,
@@ -901,6 +950,11 @@ pub fn decide(observed: &NodeObservations, config_path: &str) -> NodeSupervisorR
         ours: false,
         headline: String::new(),
         detail: String::new(),
+        profile: NodeProfile::from_binary(&binary),
+        storage_bytes: None,
+        peers_total: capabilities
+            .and_then(|c| c.peers.as_ref())
+            .and_then(|p| p.total),
         binary,
         api_url: format!("http://127.0.0.1:{}", observed.api_port),
         api_port: observed.api_port,
@@ -1083,6 +1137,7 @@ now is its own node, so it is reading nothing from it.",
             report.peer_role = None;
             report.peers_inbound = None;
             report.peers_outbound = None;
+            report.peers_total = None;
             report.reach = None;
             return report;
         }
@@ -1105,6 +1160,9 @@ opened {engine}. Nothing is being reported about a chain that is not the one thi
                 observed.asked_data_dir
             );
             return report;
+        }
+        if report.profile == Some(NodeProfile::Official141) {
+            return official::describe(report, observed);
         }
         let Some(capabilities) = capabilities else {
             report.state = NodeState::Starting;
@@ -1153,6 +1211,10 @@ nothing on a fast connection and can take considerably longer.",
     // different.
     if let Some(refusal) = observed.refusal.as_deref() {
         report.state = NodeState::Blocked;
+        report.can_start = report.binary.path.is_some()
+            && observed.foreign_on_api_port.is_none()
+            && !observed.p2p_port_taken
+            && !matches!(observed.claim, Some(ClaimVerdict::Held { .. }));
         report.headline = "The wallet did not start a node".to_string();
         report.detail = refusal.to_string();
         if observed.foreign_on_api_port.is_some() {
@@ -1250,6 +1312,12 @@ money. Put that file back, or point the wallet at another one."
             ];
             return report;
         }
+        if let Some(reason) = official::integrity_problem(&report.binary) {
+            report.state = NodeState::Blocked;
+            report.headline = "Could not verify the full node".into();
+            report.detail = reason.to_owned();
+            return report;
+        }
         report.headline = "No node to run yet".to_string();
         report.detail = NOTHING_BUNDLED_YET.to_string();
         report.offers = vec![
@@ -1307,7 +1375,11 @@ fn same_directory(left: &str, right: &str) -> bool {
             .replace('\\', "/")
             .to_ascii_lowercase()
     };
-    normalise(left) == normalise(right)
+    if cfg!(windows) {
+        normalise(left) == normalise(right)
+    } else {
+        Path::new(left) == Path::new(right)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1337,13 +1409,34 @@ impl NodeOutput {
         {
             *slot = Some(trimmed.to_string());
         }
-        if trimmed.contains("api server failed to bind")
+        if (trimmed.contains("api server failed to bind")
+            || trimmed.contains("api bind ") && trimmed.contains(" failed:"))
             && let Ok(mut slot) = self.api_bind_error.lock()
         {
             *slot = Some(trimmed.to_string());
         }
-        if let Some(rest) = trimmed.split("[Engine] Data:").nth(1) {
-            let dir = rest.split(", rebuild").next().unwrap_or(rest).trim();
+        // 1.4.1 prints this on every open, even on a fresh DB where no
+        // replay occurs. The block path can itself contain spaces.
+        if let Some((block, _)) = trimmed
+            .strip_prefix("[app] storage block=")
+            .and_then(|line| line.split_once(" state="))
+            && let Some(dir) = block
+                .strip_suffix("/block")
+                .or_else(|| block.strip_suffix("\\block"))
+            && let Ok(mut slot) = self.engine_data_dir.lock()
+        {
+            *slot = Some(dir.to_string());
+        }
+        if let Some(rest) = trimmed
+            .split_once("[Engine] Data:")
+            .or_else(|| trimmed.split_once("[Engine] data:"))
+            .map(|(_, rest)| rest)
+        {
+            let dir = rest
+                .rsplit_once(", rebuild")
+                .or_else(|| rest.rsplit_once(", replay"))
+                .map_or(rest, |(dir, _)| dir)
+                .trim();
             if let Ok(mut slot) = self.engine_data_dir.lock() {
                 *slot = Some(dir.to_string());
             }
@@ -1409,6 +1502,7 @@ struct Supervised {
     output: Arc<NodeOutput>,
     plan: NodeConfigPlan,
     binary: PathBuf,
+    binary_report: Option<NodeBinaryReport>,
     /// Held open for the lifetime of the child. Holding it is the thing only a
     /// live process can do, which is what makes the claim beside it mean
     /// something.
@@ -1426,6 +1520,11 @@ struct Supervised {
 #[derive(Default)]
 pub struct NodeProcess {
     inner: Mutex<Option<Supervised>>,
+    // Stop can arrive while a startup probe is running. It cancels the
+    // pending launch too, including when the wallet is closing.
+    stop_epoch: AtomicU64,
+    storage: Mutex<Option<official::StorageSample>>,
+    idle_binary: Mutex<Option<(Instant, NodeBinaryReport)>>,
     /// The path a person pointed at, if they did.
     picked: Mutex<Option<PathBuf>>,
     /// Why the last start was refused, kept so a poll after a refusal still
@@ -1446,10 +1545,46 @@ impl NodeProcess {
         if let Ok(mut slot) = self.picked.lock() {
             *slot = path;
         }
+        if let Ok(mut slot) = self.idle_binary.lock() {
+            *slot = None;
+        }
+        if let Ok(mut slot) = self.refusal.lock() {
+            *slot = None;
+        }
     }
 
     pub fn picked_binary(&self) -> Option<PathBuf> {
         self.picked.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    // Never launch the probe on a running node. Throttle idle display checks,
+    // but revalidate on every Start, regardless of what the screen last saw.
+    async fn binary(&self, refresh: bool) -> Result<NodeBinaryReport, String> {
+        if !refresh {
+            let guard = self.inner.lock().map_err(|e| e.to_string())?;
+            if let Some(binary) = guard
+                .as_ref()
+                .and_then(|child| child.binary_report.as_ref())
+            {
+                return Ok(binary.clone());
+            }
+            if let Some((at, binary)) = self.idle_binary.lock().map_err(|e| e.to_string())?.as_ref()
+                && at.elapsed() < Duration::from_secs(30)
+            {
+                return Ok(binary.clone());
+            }
+        }
+        let picked = self.picked_binary();
+        let selected = picked.clone();
+        let binary = tokio::task::spawn_blocking(move || resolve_node_binary(selected.as_deref()))
+            .await
+            .map_err(|e| e.to_string())?;
+        if self.picked_binary() != picked {
+            return Err("The selected full node changed during the version check.".into());
+        }
+        *self.idle_binary.lock().map_err(|e| e.to_string())? =
+            Some((Instant::now(), binary.clone()));
+        Ok(binary)
     }
 }
 
@@ -1683,22 +1818,31 @@ async fn read_capabilities(port: u16) -> Result<NodeCapabilities, String> {
     let url = format!("http://127.0.0.1:{port}/query/capabilities");
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(6))
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|error| error.to_string())?;
-    let response = client
+    let mut response = client
         .get(&url)
         .send()
         .await
         .map_err(|error| error.to_string())?;
     let status = response.status();
-    let body = response.text().await.map_err(|error| error.to_string())?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+        if bytes.len().saturating_add(chunk.len()) > 2 * 1024 * 1024 {
+            return Err("Local node response exceeded 2 MiB.".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let body = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
     if !status.is_success() {
         return Err(format!(
             "HTTP {status}: {}",
             body.chars().take(120).collect::<String>()
         ));
     }
-    serde_json::from_str::<NodeCapabilities>(&body).map_err(|error| {
+    serde_json::from_str::<NodeCapabilities>(body).map_err(|error| {
         format!(
             "{error}. It answered: {}",
             body.chars().take(120).collect::<String>()
@@ -1716,9 +1860,19 @@ async fn foreign_answer(port: u16) -> ForeignAnswer {
             )),
             said: None,
         },
-        Err(error) => ForeignAnswer {
-            node: None,
-            said: Some(error),
+        Err(error) => match hacash_wallet_core::official_node::read_official_status(&format!(
+            "http://127.0.0.1:{port}"
+        ))
+        .await
+        {
+            Ok(_) => ForeignAnswer {
+                node: Some("An external Hacash node".into()),
+                said: None,
+            },
+            Err(_) => ForeignAnswer {
+                node: None,
+                said: Some(error),
+            },
         },
     }
 }
@@ -1784,7 +1938,9 @@ fn request_graceful_stop(pid: u32) -> bool {
     }
     #[cfg(not(windows))]
     {
-        unsafe { libc::kill(pid as i32, libc::SIGTERM) == 0 }
+        // The official node registers ctrlc::set_handler without the
+        // termination feature. SIGINT enters its clean shutdown path.
+        unsafe { libc::kill(pid as i32, libc::SIGINT) == 0 }
     }
 }
 
@@ -1797,19 +1953,24 @@ fn request_graceful_stop(pid: u32) -> bool {
 /// start can say so instead of leaving a person watching an unexplained pause.
 pub fn stop_managed_node(process: &NodeProcess, budget: Duration) -> Result<bool, String> {
     let mut guard = process.inner.lock().map_err(|error| error.to_string())?;
-    let Some(mut supervised) = guard.take() else {
+    process.stop_epoch.fetch_add(1, Ordering::SeqCst);
+    let Some(supervised) = guard.as_mut() else {
         // A stop that found nothing to stop must not leave anything on the
         // screen that suggests otherwise.
         if let Ok(mut slot) = process.refusal.lock() {
             *slot = None;
         }
-        let _ = fs::remove_file(node_claim_path());
         return Ok(false);
     };
     let pid = supervised.child.id();
     let mut hard = false;
     let began = Instant::now();
-    if supervised.child.try_wait().ok().flatten().is_none() {
+    if supervised
+        .child
+        .try_wait()
+        .map_err(|e| e.to_string())?
+        .is_none()
+    {
         supervised.stopping_since = Some(Instant::now());
         let asked = request_graceful_stop(pid);
         let deadline = Instant::now() + budget;
@@ -1820,19 +1981,25 @@ pub fn stop_managed_node(process: &NodeProcess, budget: Duration) -> Result<bool
                 Err(error) => return Err(error.to_string()),
             }
             if Instant::now() >= deadline || !asked {
-                let _ = supervised.child.kill();
-                let _ = supervised.child.wait();
+                if let Err(error) = supervised.child.kill()
+                    && supervised
+                        .child
+                        .try_wait()
+                        .map_err(|e| e.to_string())?
+                        .is_none()
+                {
+                    return Err(error.to_string());
+                }
+                supervised.child.wait().map_err(|e| e.to_string())?;
                 hard = true;
                 break;
             }
             std::thread::sleep(Duration::from_millis(150));
         }
     }
-    {
-        use fs2::FileExt;
-        let _ = FileExt::unlock(&supervised._lock);
-    }
-    drop(supervised);
+    // Remove only our claim, and keep the lock until we are done with it.
+    let _ = fs::remove_file(node_claim_path());
+    drop(guard.take());
     if let Ok(mut slot) = process.stopped_hard.lock() {
         *slot = hard;
     }
@@ -1845,12 +2012,6 @@ pub fn stop_managed_node(process: &NodeProcess, budget: Duration) -> Result<bool
     if let Ok(mut slot) = process.refusal.lock() {
         *slot = None;
     }
-    let claim_path = node_claim_path();
-    if let Some(mut claim) = read_claim(&claim_path) {
-        claim.stopped_hard = hard;
-        let _ = write_claim(&claim_path, &claim);
-    }
-    let _ = fs::remove_file(&claim_path);
     Ok(true)
 }
 
@@ -1869,9 +2030,35 @@ pub fn launch(
     plan: &NodeConfigPlan,
     lock: fs::File,
 ) -> Result<(), String> {
+    launch_checked(process, program, args, plan, lock, None)
+}
+
+fn launch_checked(
+    process: &NodeProcess,
+    program: &Path,
+    args: &[&std::ffi::OsStr],
+    plan: &NodeConfigPlan,
+    lock: fs::File,
+    checked: Option<(u64, NodeBinaryReport)>,
+) -> Result<(), String> {
+    let mut guard = process.inner.lock().map_err(|error| error.to_string())?;
+    if guard.is_some() {
+        return Err("HPAY already has a managed node.".into());
+    }
+    if let Some((epoch, binary)) = checked.as_ref() {
+        if process.stop_epoch.load(Ordering::SeqCst) != *epoch {
+            return Err("Startup was cancelled by a stop request.".into());
+        }
+        let source = binary.source.ok_or("Full node source is missing.")?;
+        if process.picked_binary().as_deref() != binary.picked_path.as_deref().map(Path::new) {
+            return Err("The selected full node changed before startup.".into());
+        }
+        verify_automatic_binary(source, program)?;
+    }
     let mut command = Command::new(program);
     command
         .args(args)
+        .env_remove("HACASH_DATA_DIR")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -1882,7 +2069,7 @@ pub fn launch(
     let output = Arc::new(NodeOutput::default());
     attach_readers(&mut child, &output);
 
-    write_claim(
+    if let Err(reason) = write_claim(
         &node_claim_path(),
         &NodeClaim {
             pid: child.id(),
@@ -1900,7 +2087,12 @@ pub fn launch(
             p2p_port: plan.p2p_port,
             stopped_hard: false,
         },
-    )?;
+    ) {
+        // An unsuccessful launch must not orphan a node holding the DB.
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(reason);
+    }
 
     if let Ok(mut slot) = process.refusal.lock() {
         *slot = None;
@@ -1913,12 +2105,12 @@ pub fn launch(
     if let Ok(mut slot) = process.last_stop.lock() {
         *slot = None;
     }
-    let mut guard = process.inner.lock().map_err(|error| error.to_string())?;
     *guard = Some(Supervised {
         child,
         output,
         plan: plan.clone(),
         binary: program.to_path_buf(),
+        binary_report: checked.map(|(_, report)| report),
         _lock: lock,
         exit_code: None,
         stopping_since: None,
@@ -1936,6 +2128,7 @@ pub fn launch(
 /// means there is nothing to do, so a second press changes nothing. Everything
 /// it refuses, it records, so the next status poll still says why.
 pub async fn sync_managed_node(process: &NodeProcess) -> Result<(), String> {
+    let epoch = process.stop_epoch.load(Ordering::SeqCst);
     {
         let mut guard = process.inner.lock().map_err(|error| error.to_string())?;
         if let Some(supervised) = guard.as_mut() {
@@ -1957,10 +2150,8 @@ pub async fn sync_managed_node(process: &NodeProcess) -> Result<(), String> {
             // folder" naming a pid the OS had already reused or retired. Only
             // restarting the whole wallet recovered from that.
             if let Some(dead) = guard.take() {
-                use fs2::FileExt;
-                let _ = FileExt::unlock(&dead._lock);
-                drop(dead);
                 let _ = fs::remove_file(node_claim_path());
+                drop(dead);
             }
         }
     }
@@ -1971,8 +2162,7 @@ pub async fn sync_managed_node(process: &NodeProcess) -> Result<(), String> {
         Ok(())
     };
 
-    let picked = process.picked_binary();
-    let binary = resolve_node_binary(picked.as_deref());
+    let binary = process.binary(true).await?;
     let Some(path) = binary.path.clone() else {
         // A pick that has gone missing is its own refusal. Falling through to
         // the next candidate on the list would start a different program than
@@ -1984,9 +2174,14 @@ pub async fn sync_managed_node(process: &NodeProcess) -> Result<(), String> {
 started, and this wallet will not run a different fullnode in its place without being asked."
             ));
         }
-        return refuse(NOTHING_BUNDLED_YET.to_string());
+        return refuse(
+            official::integrity_problem(&binary)
+                .unwrap_or(NOTHING_BUNDLED_YET)
+                .to_owned(),
+        );
     };
-    let plan = NodeConfigPlan::standard();
+    let config = configuration(&binary);
+    let plan = &config.plan;
 
     // (a) The claim, which only means something because of the lock beside it.
     match claim_verdict(&node_claim_path(), &node_lock_path()) {
@@ -2040,7 +2235,9 @@ to talk to the rest of the network.",
 
     // (c) The chain folder, and the ini's own parser.
     let data_dir = plan.data_dir.display().to_string();
-    if let Err(reason) = ini_value_survives_the_parser(&data_dir) {
+    if config.profile != Some(NodeProfile::Official141)
+        && let Err(reason) = ini_value_survives_the_parser(&data_dir)
+    {
         return refuse(reason);
     }
     // A REFUSAL, NOT AN ERROR. Returning `Err` here sent an os error number to
@@ -2057,8 +2254,12 @@ or a file sitting where the folder needs to be."
 
     // (d) The config, written by us, at our own path, so it structurally cannot
     // land next to somebody else's binary.
-    let config_path = node_config_path();
-    let written = match write_node_config(&config_path, &plan) {
+    let lock = match take_lock(&node_lock_path()) {
+        Ok(lock) => lock,
+        Err(error) => return refuse(format!("Cannot lock the node folder. {error}")),
+    };
+    let config_path = &config.path;
+    let written = match config.write() {
         Ok(written) => written,
         Err(error) => {
             return refuse(format!(
@@ -2069,21 +2270,13 @@ said: {error}. Nothing has been started.",
         }
     };
 
-    let lock = match take_lock(&node_lock_path()) {
-        Ok(lock) => lock,
-        Err(error) => {
-            return refuse(format!(
-                "The wallet could not claim its own node folder. {error}"
-            ));
-        }
-    };
-
-    launch(
+    launch_checked(
         process,
         Path::new(&path),
         &[config_path.as_os_str()],
-        &plan,
+        plan,
         lock,
+        Some((epoch, binary)),
     )?;
     tracing::info!(%path, %data_dir, config = %config_path.display(), ?written, "started the supervised Hacash node");
     Ok(())
@@ -2091,7 +2284,14 @@ said: {error}. Nothing has been started.",
 
 /// READ-ONLY. Starts nothing, stops nothing, writes no config.
 pub async fn node_supervisor_status(process: &NodeProcess) -> Result<NodeSupervisorReport, String> {
-    let plan = NodeConfigPlan::standard();
+    let binary = process.binary(false).await?;
+    let config = configuration(&binary);
+    let plan = &config.plan;
+    let storage = if binary.path.is_some() {
+        official::storage_bytes(process, plan.data_dir.clone()).await
+    } else {
+        None
+    };
     let mut observed = NodeObservations {
         api_port: plan.api_port,
         p2p_port: plan.p2p_port,
@@ -2105,7 +2305,7 @@ pub async fn node_supervisor_status(process: &NodeProcess) -> Result<NodeSupervi
         last_stop: process.last_stop.lock().ok().and_then(|slot| *slot),
         ..NodeObservations::default()
     };
-    observed.binary = Some(resolve_node_binary(process.picked_binary().as_deref()));
+    observed.binary = Some(binary);
     // WHAT IS ON DISK, READ RATHER THAN REMEMBERED.
     //
     // This used to be left at `None` on every live path, which meant the one
@@ -2114,7 +2314,7 @@ pub async fn node_supervisor_status(process: &NodeProcess) -> Result<NodeSupervi
     // of the pass: the measured peer count that stops a signed transaction
     // sitting unmined for two days lives in that file, and a file somebody
     // edited, or one the wallet never wrote, can be missing it entirely.
-    observed.config = inspect_node_config(&node_config_path(), &plan);
+    observed.config = config.inspect();
 
     let mut our_port: Option<u16> = None;
     let mut our_pid: Option<u32> = None;
@@ -2157,6 +2357,7 @@ pub async fn node_supervisor_status(process: &NodeProcess) -> Result<NodeSupervi
                     binary.path = Some(running);
                     binary.version = None;
                     binary.database_type = None;
+                    binary.backend = None;
                 }
             }
         }
@@ -2181,7 +2382,7 @@ pub async fn node_supervisor_status(process: &NodeProcess) -> Result<NodeSupervi
             // network read.
             {
                 let mut guard = process.inner.lock().map_err(|error| error.to_string())?;
-                if let Some(supervised) = guard.as_mut() {
+                if let Some(supervised) = guard.as_mut().filter(|s| s.child.id() == pid) {
                     match holder {
                         // The kernel naming our own pid is proof, so an earlier
                         // wobble is genuinely over.
@@ -2195,14 +2396,63 @@ pub async fn node_supervisor_status(process: &NodeProcess) -> Result<NodeSupervi
                         ApiPortHolder::BoundByUnknown | ApiPortHolder::NotChecked => {}
                     }
                     observed.api_port_lost = supervised.api_port_lost;
+                } else {
+                    return Err("The managed node changed during the status check.".into());
                 }
             }
             let proven = matches!(
                 holder,
                 ApiPortHolder::OurChild { .. } | ApiPortHolder::BoundByUnknown
             ) && !observed.api_port_lost;
-            if proven && let Ok(capabilities) = read_capabilities(port).await {
-                observed.capabilities = Some(capabilities);
+            if proven {
+                if config.profile == Some(NodeProfile::Official141) {
+                    let url = format!("http://127.0.0.1:{port}");
+                    let announced = format!("[Api Server] listening on {url}");
+                    if !observed
+                        .our_api_line
+                        .as_deref()
+                        .is_some_and(|s| s.ends_with(&announced))
+                    {
+                        observed.api_bind_error =
+                            Some("The node announced a different API address.".into());
+                    } else {
+                        match hacash_wallet_core::official_node::read_official_status(&url).await {
+                            Ok(status) => {
+                                let now = SystemTime::now()
+                                    .duration_since(UNIX_EPOCH)
+                                    .unwrap_or_default()
+                                    .as_secs();
+                                observed.official = Some(OfficialReading::new(status, now));
+                            }
+                            Err(error) => observed.api_error = Some(error.to_string()),
+                        }
+                    }
+                } else if let Ok(capabilities) = read_capabilities(port).await {
+                    observed.capabilities = Some(capabilities);
+                }
+                // Several HTTP calls can span a Stop/Start. No reading from
+                // that period belongs to a different process or listener.
+                let mut guard = process.inner.lock().map_err(|error| error.to_string())?;
+                let Some(child) = guard.as_mut().filter(|s| s.child.id() == pid) else {
+                    return Err("The managed node changed during the status check.".into());
+                };
+                let current = api_port_holder(port, pid);
+                if let Some(exit) = child.child.try_wait().map_err(|e| e.to_string())? {
+                    observed.ours_exit_code = Some(exit.code().unwrap_or(-1));
+                    observed.ours_alive = false;
+                }
+                if matches!(
+                    current,
+                    ApiPortHolder::Nobody | ApiPortHolder::Stranger { .. }
+                ) {
+                    child.api_port_lost = true;
+                }
+                observed.api_port_lost = child.api_port_lost;
+                observed.api_port_holder = current;
+                if !observed.ours_alive || observed.api_port_lost {
+                    observed.capabilities = None;
+                    observed.official = None;
+                }
             }
         }
     } else if !port_is_free(plan.api_port) {
@@ -2212,7 +2462,9 @@ pub async fn node_supervisor_status(process: &NodeProcess) -> Result<NodeSupervi
     }
 
     observed.claim = Some(claim_verdict(&node_claim_path(), &node_lock_path()));
-    Ok(decide(&observed, &node_config_path().display().to_string()))
+    let mut report = decide(&observed, &config.path.display().to_string());
+    report.storage_bytes = storage;
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -2357,6 +2609,7 @@ mod tests {
                 source: Some(NodeBinarySource::Legacy),
                 version: Some("full node v1.0.10".into()),
                 database_type: Some(8),
+                backend: None,
                 searched: Vec::new(),
                 picked_path: None,
                 picked_problem: None,
@@ -2566,6 +2819,7 @@ mod tests {
             source: None,
             version: None,
             database_type: None,
+            backend: None,
             searched: vec![SearchedPath {
                 path: "C:/HPAY/hacash/fullnode.exe".into(),
                 source: NodeBinarySource::Bundled,
@@ -2682,6 +2936,7 @@ mod tests {
                     source: Some(NodeBinarySource::Legacy),
                     version: Some("full node v1.0.10".into()),
                     database_type: Some(8),
+                    backend: None,
                     searched: Vec::new(),
                     picked_path: None,
                     picked_problem: None,
@@ -2930,6 +3185,7 @@ is the last thing allowed to vouch for a stranger: {}",
                 source: Some(NodeBinarySource::Legacy),
                 version: Some("full node v1.0.10".into()),
                 database_type: Some(8),
+                backend: None,
                 searched: Vec::new(),
                 picked_path: None,
                 picked_problem: None,

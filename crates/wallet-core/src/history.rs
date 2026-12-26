@@ -26,6 +26,12 @@ pub struct TxRecord {
     pub from: String,
     pub to: String,
     pub amount_mei: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_serial: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_amount: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network_mode: Option<String>,
     pub summary: String,
     pub timestamp: String,
     #[serde(default)]
@@ -88,19 +94,48 @@ impl TxHistory {
         summary: &str,
         status: TxStatus,
     ) -> WalletResult<()> {
-        self.records.insert(
-            0,
-            TxRecord {
-                tx_hash: tx_hash.to_owned(),
-                rail: rail_label(rail),
-                from: from.to_owned(),
-                to: to.to_owned(),
-                amount_mei,
-                summary: summary.to_owned(),
-                timestamp: chrono::Utc::now().to_rfc3339(),
-                status,
-            },
-        );
+        self.push(TxRecord {
+            tx_hash: tx_hash.to_owned(),
+            rail: rail_label(rail),
+            from: from.to_owned(),
+            to: to.to_owned(),
+            amount_mei,
+            asset_serial: None,
+            asset_amount: None,
+            network_mode: None,
+            summary: summary.to_owned(),
+            timestamp: chrono::Utc::now().to_rfc3339(),
+            status,
+        })
+    }
+
+    pub fn begin_asset(
+        &mut self,
+        from: &str,
+        to: &str,
+        serial: u64,
+        amount: u64,
+        network: &str,
+    ) -> WalletResult<String> {
+        let key = format!("pending:{}", Uuid::new_v4());
+        self.push(TxRecord {
+            tx_hash: key.clone(),
+            rail: rail_label(PaymentRail::L1OnChain),
+            from: from.into(),
+            to: to.into(),
+            amount_mei: 0.0,
+            asset_serial: Some(serial.to_string()),
+            asset_amount: Some(amount.to_string()),
+            network_mode: Some(network.into()),
+            summary: "Sending…".into(),
+            timestamp: chrono::Utc::now().to_rfc3339(),
+            status: TxStatus::Pending,
+        })?;
+        Ok(key)
+    }
+
+    fn push(&mut self, record: TxRecord) -> WalletResult<()> {
+        self.records.insert(0, record);
         if self.records.len() > MAX_RECORDS {
             self.records.truncate(MAX_RECORDS);
         }
@@ -186,6 +221,23 @@ pub fn history_path() -> PathBuf {
 mod tests {
     use super::*;
     use crate::test_support::IsolatedWalletData;
+
+    #[test]
+    fn husd_history_survives_reload_losslessly() {
+        let _iso = IsolatedWalletData::new();
+        let mut h = TxHistory::default();
+        let pending = h
+            .begin_asset("from", "to", 1027, 9_007_199_254_740_993, "mainnet")
+            .unwrap();
+        h.resolve_pending(&pending, "abc", "HUSD", TxStatus::Pending)
+            .unwrap();
+        let h = TxHistory::load().unwrap();
+        let row = &h.list()[0];
+        assert_eq!(row.asset_amount.as_deref(), Some("9007199254740993"));
+        assert_eq!(row.asset_serial.as_deref(), Some("1027"));
+        assert_eq!(row.network_mode.as_deref(), Some("mainnet"));
+        assert_eq!(row.status, TxStatus::Pending);
+    }
 
     #[test]
     fn append_prepends_newest() {

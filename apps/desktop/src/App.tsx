@@ -16,6 +16,8 @@ import {
 } from "./fastPayUi";
 import { maskAddress } from "./privacy";
 import { WALLET_VERSION } from "./walletVersion";
+import { walletNodeLabel } from "./nodeSupervisor";
+import "./fullNode.css";
 import "./quantum.css";
 /**
  * Subtitles worth the line they take.
@@ -36,6 +38,7 @@ import "./quantum.css";
  */
 const LOCAL_SCREEN_LABELS: Partial<Record<Screen, string>> = {
   workspace: "Dual Workspace",
+  fullnode: "Full Node",
 };
 
 const SCREEN_SUBTITLES: Partial<Record<Screen, string>> = {
@@ -48,11 +51,20 @@ const SCREEN_SUBTITLES: Partial<Record<Screen, string>> = {
 
 function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
   const [screen, setScreen] = useState<Screen>("welcome");
+  const [setupNode, setSetupNode] = useState(false);
   const [privacyShield, setPrivacyShield] = useState(false);
   const { toast, showToast } = useToast();
   const { t } = useLocale();
 
   const wallet = useDesktopWallet(showToast, screen, setScreen);
+
+  // First-run intent only. Opening the monitor never launches a process or
+  // changes the wallet endpoint without a separate, explicit action.
+  useEffect(() => {
+    if (screen !== "home" || !setupNode || !wallet.status || wallet.status.locked) return;
+    setSetupNode(false);
+    if (wallet.status.hardware_signing_mode !== "airgap_only") setScreen("fullnode");
+  }, [screen, setupNode, wallet.status]);
 
   const hacSend = useHacSend({
     settings: wallet.settings,
@@ -224,6 +236,7 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
     () => ({
       setBusy: wallet.setBusy,
       setScreen,
+      onSetupNode: setSetupNode,
       clearMessages: wallet.clearMessages,
       onError: wallet.onError,
       onInfo: wallet.onInfo,
@@ -306,7 +319,6 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
   const screenTitle =
     screen === "home" ? "My Wallet" : (LOCAL_SCREEN_LABELS[screen] ?? t(`nav.${screen}`));
   const screenSubtitle = SCREEN_SUBTITLES[screen];
-  const nodeReady = Boolean(wallet.status && !wallet.status.locked && wallet.assets);
   // "On" if any privacy control is doing something, so the chip never claims
   // protection the wallet is not actually applying.
   const privacyOn = Boolean(
@@ -398,7 +410,7 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
             <strong>HPAY Wallet</strong>
             <span>
               <i className={wallet.status && !wallet.status.locked ? "on" : ""} aria-hidden />
-              v{WALLET_VERSION} &middot; Desktop
+              {WALLET_VERSION} &middot; Desktop
             </span>
           </div>
           {wallet.status?.node_url && (
@@ -480,11 +492,18 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
               <span className={`desktop-topbar-pill${wallet.status?.network_mode === "testnet" ? " testnet" : " ready"}`}>
                 {wallet.status?.network_mode === "testnet" ? "Testnet" : "Mainnet"}
               </span>
-              <span className={`desktop-topbar-pill${nodeReady ? " ready" : ""}`}>
-                {nodeReady ? "Node connected" : "Node checking"}
-              </span>
+              <button
+                type="button"
+                className="desktop-topbar-pill node-route-button"
+                title="View the wallet connection and local node"
+                onClick={() => setScreen("fullnode")}
+              >
+                {walletNodeLabel(wallet.status?.node_url)}
+              </button>
               <span className={`desktop-topbar-pill${privacyOn ? " ready" : ""}`}>
-                {privacyOn ? "Privacy on" : "Privacy standard"}
+                {wallet.privacy.hide_balances ? "Balances hidden"
+                  : wallet.privacy.hide_addresses ? "Addresses hidden"
+                  : wallet.privacy.screen_privacy ? "Screen privacy" : "Privacy standard"}
               </span>
             </div>
             <div className="desktop-topbar-actions">
@@ -576,7 +595,7 @@ function WalletSpaceWelcome({ onSelect }: { onSelect: (space: WalletSpace) => vo
         <div className="space-choice-grid">
           <button type="button" onClick={() => onSelect("personal")}>
             <strong>My Wallet</strong>
-            <span>Store, send and receive HAC, HACD and BTC.</span>
+            <span>Manage HAC, HACD, HUSD and BTC with a public or local node.</span>
           </button>
           <button type="button" onClick={() => onSelect("agent")}>
             <strong>AI Agent Wallet</strong>

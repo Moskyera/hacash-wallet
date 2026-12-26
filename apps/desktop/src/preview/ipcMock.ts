@@ -14,7 +14,38 @@
  * the production Rollup input, so it is not bundled in the first place.
  */
 
+import type { NodeSupervisorReport } from "../api";
+import { WALLET_VERSION } from "../walletVersion";
+
 type InvokeArgs = Record<string, unknown> | undefined;
+
+function previewNode(running: boolean): NodeSupervisorReport {
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    profile: "official_1_4_1",
+    state: running ? "ready" : "stopped",
+    ours: running,
+    can_start: !running,
+    can_stop: running,
+    headline: running ? "Your node is up to date" : "Your node is stopped",
+    detail: "Browser preview with simulated node data. No process runs.",
+    binary: {
+      path: "HPAY/hacash/fullnode.exe", source: "bundled", version: "full node v1.4.1",
+      database_type: 1, searched: [], picked_path: null, picked_problem: null,
+    },
+    api_url: "http://127.0.0.1:8080", api_port: 8080, p2p_port: 3337,
+    api_port_holder: running ? { holder: "our_child", pid: 4200 } : { holder: "nobody" },
+    data_dir: "HPAY/chain/mainnet-1.4.1-db1-sled", config_path: "HPAY/node/mainnet-1.4.1-db1-sled.ini",
+    config: null, storage_bytes: 8_100_000_000,
+    height: running ? 809123 : null, tip_age_seconds: running ? 120 : null,
+    tip_timestamp_unix: running ? now - 120 : null, observed_unix: running ? now : null,
+    max_tip_age_seconds: running ? 3600 : null, fresh: running ? true : null,
+    anchor: running ? "confirmed" : "unknown",
+    watching: running ? "Hacash mainnet. Block one matches the pinned hash." : "No chain selected.",
+    peer_role: null, peers_total: running ? 12 : null, peers_inbound: null, peers_outbound: null,
+    reach: null, exit_code: null, last_error_lines: [], stopped_hard: false, offers: [],
+  };
+}
 
 const ADDRESS = "1QGpzAdoDJoCYewETU6mNZmaFfd1By4wD2";
 
@@ -107,7 +138,7 @@ const RESPONSES: Record<string, unknown> = {
     hacd_names: ["MZTKAA", "XPQRSB", "HHJKLC"],
     btc_wallet_satoshi: BTC_WALLET_SATOSHI,
     btc_channel_satoshi: 0,
-    native_assets: [],
+    native_assets: [{ serial: "1027", amount: "12500000" }],
   },
 
   wallet_fetch_asset_prices: {
@@ -155,8 +186,11 @@ const RESPONSES: Record<string, unknown> = {
       rail: "l1",
       from: ADDRESS,
       to: "1LsQXhqCSocLmn1BFCoemvHfrJmvUZmvUZ",
-      amount_mei: 500,
-      summary: "HIP-20 transfer, 500 USDT",
+      amount_mei: 0,
+      network_mode: "mainnet",
+      asset_serial: "1027",
+      asset_amount: "500000",
+      summary: "Sent 0.5 HUSD",
       timestamp: "2026-08-09 18:33",
       status: "pending",
     },
@@ -169,8 +203,9 @@ const RESPONSES: Record<string, unknown> = {
 
   wallet_get_settings: {
     node_url: "https://node.hacash.org",
-    fallback_urls: [],
-    auto_failover: true,
+    node_fallback_urls: [],
+    auto_node_failover: true,
+    network_mode: "mainnet",
   },
 
   wallet_platform_security_status: {
@@ -183,7 +218,7 @@ const RESPONSES: Record<string, unknown> = {
   agent_wallet_runtime_status: {
     available: true,
     pilot_enabled: true,
-    application_version: "1.0.3",
+    application_version: WALLET_VERSION.replace(/^v/, ""),
     build_profile: "release",
     error: null,
     wallets: [
@@ -229,9 +264,27 @@ export function installPreviewIpc(): void {
   const globalWindow = window as unknown as Record<string, unknown>;
   let nextCallbackId = 1;
   const callbacks = new Map<number, (payload: unknown) => void>();
+  let running = false;
+  let autoStart = false;
 
   globalWindow.__TAURI_INTERNALS__ = {
     invoke: async (command: string, args: InvokeArgs) => {
+      if (command === "wallet_check_app_update") return { status: "up_to_date" };
+      if (command === "wallet_node_auto_start") return autoStart;
+      if (command === "wallet_set_node_auto_start") {
+        autoStart = args?.enabled === true;
+        return;
+      }
+      if (command === "wallet_node_supervisor_set_binary") throw new Error("File selection requires HPAY Desktop.");
+      if (command === "wallet_node_supervisor_start") running = true;
+      if (command === "wallet_node_supervisor_stop") running = false;
+      if (command.startsWith("wallet_node_supervisor_")) return previewNode(running);
+      if (command === "wallet_update_settings") {
+        const settings = args?.settings as { node_url: string };
+        RESPONSES.wallet_get_settings = settings;
+        RESPONSES.wallet_status = { ...(RESPONSES.wallet_status as object), node_url: settings.node_url };
+        return;
+      }
       const known = Object.prototype.hasOwnProperty.call(RESPONSES, command);
       // Kept visible: the point of the harness is knowing which screen data is
       // fixture and which command has no fixture behind it yet.

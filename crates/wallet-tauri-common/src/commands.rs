@@ -359,8 +359,42 @@ pub async fn wallet_reset(
 }
 
 #[tauri::command]
-pub fn wallet_tx_history(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
-    let svc = state.inner.blocking_lock();
+pub async fn wallet_tx_history(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let (node, mut hashes) = state.inner.lock().await.pending_asset_queries();
+    // No wallet mutex during I/O. Offline queries leave the record pending.
+    // Rotate batches so a stuck transaction cannot starve the rest of the history.
+    if hashes.len() > 5 {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let offset = NEXT.fetch_add(5, Ordering::Relaxed) % hashes.len();
+        hashes.rotate_left(offset);
+        hashes.truncate(5);
+    }
+    let mut tasks = tokio::task::JoinSet::new();
+    for hash in hashes {
+        let node = node.clone();
+        tasks.spawn(async move {
+            tokio::time::timeout(
+                std::time::Duration::from_secs(3),
+                node.asset_tx_mined(&hash),
+            )
+            .await
+            .ok()?
+            .ok()?
+            .then_some(hash)
+        });
+    }
+    while let Some(outcome) = tasks.join_next().await {
+        if let Ok(Some(hash)) = outcome {
+            state
+                .inner
+                .lock()
+                .await
+                .confirm_asset_history(node.base_url(), &hash)
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    let svc = state.inner.lock().await;
     serde_json::to_value(svc.tx_history()).map_err(|e| e.to_string())
 }
 

@@ -9,10 +9,8 @@
  * whenever a height is shown, and it is named by the pinned block one hash
  * rather than by the node's own say-so.
  *
- * The state that most people will land on in this build is "no node here yet",
- * because this pass ships the supervisor and not the binary. That state is
- * written as an offer, and it says plainly that the wallet still works against
- * the node it is already pointed at.
+ * The selected endpoint is separate from the process being monitored.
+ * Start and Stop must never switch a person's wallet to another URL.
  */
 import {
   nodeSyncView,
@@ -20,15 +18,19 @@ import {
   syncVerdictFromAnchor,
   type SyncSample,
 } from "@hacash/wallet-ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type NodeSupervisorReport } from "../api";
 import { formatInvokeError } from "../formatInvokeError";
-import { binaryProvenance, nodeSupervisorView, syncSampleOf } from "../nodeSupervisor";
+import {
+  binaryProvenance, describeAge, formatStorage, nodeSupervisorView, peerCount, syncSampleOf,
+} from "../nodeSupervisor";
 import NodeSyncProgress from "./NodeSyncProgress";
 
 type Props = {
   onInfo: (message: string) => void;
   onError: (message: string) => void;
+  disabled?: boolean;
+  children?: (report: NodeSupervisorReport | null, changing: boolean) => ReactNode;
 };
 
 /**
@@ -40,10 +42,13 @@ type Props = {
  */
 const POLL_MS = 3000;
 
-export default function NodeSupervisorPanel({ onInfo, onError }: Props) {
+export default function NodeSupervisorPanel({ onInfo, onError, disabled, children }: Props) {
   const [report, setReport] = useState<NodeSupervisorReport | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const [readError, setReadError] = useState("");
   const [pickedPath, setPickedPath] = useState("");
+  const [trusted, setTrusted] = useState(false);
+  const busy = changing || disabled;
   /**
    * The readings a finishing time is measured over.
    *
@@ -56,20 +61,32 @@ export default function NodeSupervisorPanel({ onInfo, onError }: Props) {
    */
   const [samples, setSamples] = useState<SyncSample[]>([]);
   const alive = useRef(true);
+  const generation = useRef(0);
+  const changingNow = useRef(false);
+  const polling = useRef(false);
 
   const refresh = useCallback(async () => {
+    if (changingNow.current || polling.current) return;
+    polling.current = true;
+    const request = generation.current;
     try {
       const next = await api.nodeSupervisorStatus();
-      if (!alive.current) return;
+      if (!alive.current || generation.current !== request) return;
+      setReadError("");
       setReport(next);
       const sample = syncSampleOf(next);
       // A report with no numbers in it clears the run rather than leaving a
       // stale one to be averaged against whatever comes back next.
       setSamples((history) => (sample ? recordSyncSample(history, sample) : []));
     } catch (error) {
-      if (alive.current) onError(formatInvokeError(error));
+      if (!alive.current || generation.current !== request) return;
+      setReport(null);
+      setSamples([]);
+      setReadError(formatInvokeError(error));
+    } finally {
+      polling.current = false;
     }
-  }, [onError]);
+  }, []);
 
   useEffect(() => {
     alive.current = true;
@@ -83,10 +100,14 @@ export default function NodeSupervisorPanel({ onInfo, onError }: Props) {
 
   if (!report) {
     return (
-      <div className="node-supervisor" data-testid="node-supervisor">
-        <h3>Your own Hacash node</h3>
-        <p className="muted">Reading what is running on this computer.</p>
-      </div>
+      <>
+        {children?.(null, changing)}
+        <div className="node-supervisor" data-testid="node-supervisor">
+          <h3>Local node</h3>
+          {readError ? <p role="alert" className="node-warn">Status unavailable. {readError}</p> :
+            <p className="muted">Checking this computer for a node…</p>}
+        </div>
+      </>
     );
   }
 
@@ -130,198 +151,253 @@ export default function NodeSupervisorPanel({ onInfo, onError }: Props) {
     what: () => Promise<NodeSupervisorReport>,
     said: (next: NodeSupervisorReport) => string | null,
   ) => {
-    setBusy(true);
+    if (changingNow.current || busy) return;
+    changingNow.current = true;
+    generation.current += 1;
+    setChanging(true);
     try {
       const next = await what();
+      if (!alive.current) return;
       setReport(next);
+      setSamples([]);
       const message = said(next);
       if (message) onInfo(message);
     } catch (error) {
-      onError(formatInvokeError(error));
+      if (alive.current) onError(formatInvokeError(error));
     } finally {
-      setBusy(false);
+      changingNow.current = false;
+      setChanging(false);
     }
   };
 
+  const restart = async () => {
+    const stopped = await api.nodeSupervisorStop();
+    if (!alive.current || stopped.ours || stopped.state !== "stopped" || !stopped.can_start || stopped.stopped_hard ||
+        stopped.binary.path !== report.binary.path) return stopped;
+    return api.nodeSupervisorStart();
+  };
+  const peers = peerCount(report);
+  const metrics = report.ours && (report.state === "ready" || report.state === "catching_up");
   return (
-    <div className="node-supervisor" data-testid="node-supervisor" data-state={view.state}>
-      <h3>Your own Hacash node</h3>
-      <p data-testid="node-headline" className={`node-headline tone-${view.tone}`}>
-        {view.headline}
-      </p>
-      {/*
-        THE SYNC, WHEN THERE IS ONE. Chain answer first, then the distance,
-        then the time, and no element that fills unless both heights are real.
-      */}
-      {sync ? <NodeSyncProgress view={sync} /> : null}
-
-      <p data-testid="node-detail" className="muted">
-        {view.detail}
-      </p>
-
-      {/*
-        The loose height line, for the states the sync block does not cover.
-        Suppressed while it does, so a person is never reading two different
-        sentences about the same height.
-      */}
-      {!sync && view.progress ? (
-        <p data-testid="node-progress" className="node-progress">
-          {view.progress}
+    <>
+      {children?.(report, changing)}
+      <div className="node-supervisor" data-testid="node-supervisor" data-state={view.state}>
+        <div className="node-machine">
+          <div>
+            <span className="node-kicker">Local node</span>
+            <h3>{report.binary.version ?? "Hacash full node"}</h3>
+          </div>
+          {report.binary.path && (
+            <span className="node-source">
+              {report.binary.source === "bundled" ? "Bundled" : report.binary.source === "picked" ? "Selected file" : "Local file"}
+            </span>
+          )}
+        </div>
+        <p data-testid="node-headline" className={`node-headline tone-${view.tone}`}>
+          {view.headline}
         </p>
-      ) : null}
+        {/*
+          THE SYNC, WHEN THERE IS ONE. Chain answer first, then the distance,
+          then the time, and no element that fills unless both heights are real.
+        */}
+        {sync ? <NodeSyncProgress view={sync} /> : null}
+        {metrics && (
+          <dl className="node-metrics">
+            <div><dt>Block height</dt><dd>{report.height?.toLocaleString() ?? "—"}</dd></div>
+            <div><dt>Latest block age</dt><dd>{report.tip_age_seconds == null ? "—" : describeAge(report.tip_age_seconds)}</dd></div>
+            <div><dt>Peers</dt><dd>{peers ?? "—"}</dd></div>
+            <div><dt>Chain storage</dt><dd>{formatStorage(report.storage_bytes)}</dd></div>
+          </dl>
+        )}
+        {metrics && peers === 0 && <p className="node-warn">No connected peers. Transactions may not reach the network.</p>}
 
-      {/*
-        THE ANCHOR. Never omitted while a height is on screen, because a height
-        is exactly the thing that cannot be told apart from a private chain.
-        The sync block carries it when one is running.
-      */}
-      {!sync && view.watching ? (
-        <p data-testid="node-watching" className={`node-watching tone-${view.tone}`}>
-          {view.watching}
+        <div className="node-actions">
+          {view.canStart ? (
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={() =>
+                void run(api.nodeSupervisorStart, (next) =>
+                  // Only the states where a child of ours is actually running now
+                  // count as "started". Everything else already says why on the
+                  // panel itself, in a sentence that stays put.
+                  next.ours && next.state !== "failed" ? "Local node started." : null,
+                )
+              }
+            >
+              Start my node
+            </button>
+          ) : null}
+          {/*
+            Drawn only for a process this wallet is holding. A foreign node has no
+            stop button because this wallet has no way to stop it and no right to
+            pretend otherwise.
+          */}
+          {view.canStop && report.ours ? (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void run(api.nodeSupervisorStop, (next) =>
+                    next.ours ? null : "The node this wallet started has been stopped.",
+                  )
+                }
+              >
+                Stop my node
+              </button>
+              <button type="button" disabled={busy} onClick={() =>
+                void run(restart, (next) => {
+                  if (!next.ours && next.state === "stopped") return "Node stopped. Check the report before starting it again.";
+                  return next.ours && next.state !== "failed" ? "Node restarted." : null;
+                })
+              }>Restart</button>
+            </>
+          ) : null}
+          {changing && <span role="status">Updating node…</span>}
+        </div>
+
+        <p data-testid="node-detail" className="muted">
+          {view.detail}
         </p>
-      ) : null}
 
-      {/*
-        Reachability is a different question from being up to date, and it is
-        shown even under a green header. A node the whole network can read is
-        not the same as a node that can get your transaction to a miner.
-      */}
-      {view.reach ? (
-        <p data-testid="node-reach" className="muted">
-          {view.reach}
+        {/*
+          The loose height line, for the states the sync block does not cover.
+          Suppressed while it does, so a person is never reading two different
+          sentences about the same height.
+        */}
+        {!sync && view.progress ? (
+          <p data-testid="node-progress" className="node-progress">
+            {view.progress}
+          </p>
+        ) : null}
+
+        {/*
+          THE ANCHOR. Never omitted while a height is on screen, because a height
+          is exactly the thing that cannot be told apart from a private chain.
+          The sync block carries it when one is running.
+        */}
+        {!sync && view.watching ? (
+          <p data-testid="node-watching" className={`node-watching tone-${view.tone}`}>
+            {view.watching}
+          </p>
+        ) : null}
+
+        {/*
+          Reachability is a different question from being up to date, and it is
+          shown even under a green header. A node the whole network can read is
+          not the same as a node that can get your transaction to a miner.
+        */}
+        {view.reach ? (
+          <p data-testid="node-reach" className="muted">
+            {view.reach}
+          </p>
+        ) : null}
+
+        <p data-testid="node-ownership" className="muted">
+          {view.ownership}
         </p>
-      ) : null}
 
-      <p data-testid="node-ownership" className="muted">
-        {view.ownership}
-      </p>
+        {/*
+          THE SETTINGS THE NODE IS ACTUALLY BEING GIVEN.
+          This is read off disk on every poll rather than remembered from a write,
+          because the file can be edited between one start and the next, and the
+          peer count in it is the difference between a transaction being mined in
+          two minutes and sitting unmined for two days.
+        */}
+        {report.config && report.config.outcome === "left_alone" ? (
+          <p data-testid="node-config-untouched" className="node-warn">
+            {report.config.reason}
+          </p>
+        ) : null}
 
-      {provenance ? (
-        <p data-testid="node-provenance" className="muted">
-          {provenance}
-        </p>
-      ) : null}
+        {report.last_error_lines.length > 0 ? (
+          <pre data-testid="node-last-lines" className="node-log">
+            {report.last_error_lines.join("\n")}
+          </pre>
+        ) : null}
 
-      {report.state === "ready" || report.state === "catching_up" || report.ours ? (
-        <p className="muted" data-testid="node-locations">
-          Chain folder: {report.data_dir}. Config written by this wallet:{" "}
-          {report.config_path}. API: {report.api_url}.
-        </p>
-      ) : null}
-
-      {/*
-        THE SETTINGS THE NODE IS ACTUALLY BEING GIVEN.
-        This is read off disk on every poll rather than remembered from a write,
-        because the file can be edited between one start and the next, and the
-        peer count in it is the difference between a transaction being mined in
-        two minutes and sitting unmined for two days.
-      */}
-      {report.config && report.config.outcome === "left_alone" ? (
-        <p data-testid="node-config-untouched" className="node-warn">
-          {report.config.reason}
-        </p>
-      ) : null}
-
-      {report.last_error_lines.length > 0 ? (
-        <pre data-testid="node-last-lines" className="node-log">
-          {report.last_error_lines.join("\n")}
-        </pre>
-      ) : null}
-
-      {view.offers.length > 0 ? (
-        <ul data-testid="node-offers">
-          {view.offers.map((offer) => (
-            <li key={offer}>{offer}</li>
-          ))}
-        </ul>
-      ) : null}
-
-      {view.searched.length > 0 && report.state === "not_present" ? (
-        <details data-testid="node-searched">
-          <summary>Where this wallet looked</summary>
-          <ul>
-            {view.searched.map((entry) => (
-              <li key={entry.path}>
-                <code>{entry.path}</code>: {entry.verdict}
-              </li>
+        {view.offers.length > 0 ? (
+          <ul data-testid="node-offers">
+            {view.offers.map((offer) => (
+              <li key={offer}>{offer}</li>
             ))}
           </ul>
-        </details>
-      ) : null}
-
-      <div className="node-actions">
-        {view.canStart ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void run(api.nodeSupervisorStart, (next) =>
-                // Only the states where a child of ours is actually running now
-                // count as "started". Everything else already says why on the
-                // panel itself, in a sentence that stays put.
-                next.ours ? "Your node is starting." : null,
-              )
-            }
-          >
-            Start my node
-          </button>
         ) : null}
-        {/*
-          Drawn only for a process this wallet is holding. A foreign node has no
-          stop button because this wallet has no way to stop it and no right to
-          pretend otherwise.
-        */}
-        {view.canStop ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void run(api.nodeSupervisorStop, (next) =>
-                next.ours ? null : "The node this wallet started has been stopped.",
-              )
-            }
-          >
-            Stop my node
-          </button>
+
+        {view.searched.length > 0 && report.state === "not_present" ? (
+          <details data-testid="node-searched">
+            <summary>Where this wallet looked</summary>
+            <ul>
+              {view.searched.map((entry) => (
+                <li key={entry.path}>
+                  <code>{entry.path}</code>: {entry.verdict}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+
+        {report.ours || provenance ? (
+          <details className="node-files">
+            <summary>Node files and ports</summary>
+            {provenance && <p data-testid="node-provenance" className="muted">{provenance}</p>}
+            <dl data-testid="node-locations">
+              <dt>Chain folder</dt><dd><code>{report.data_dir}</code></dd>
+              <dt>Configuration</dt><dd><code>{report.config_path}</code></dd>
+              <dt>API</dt><dd><code>{report.api_url}</code></dd>
+              <dt>Peer port</dt><dd><code>{report.p2p_port}</code></dd>
+            </dl>
+          </details>
+        ) : null}
+
+        {!report.ours && report.state !== "foreign" ? (
+          <details className="node-files" open={report.state === "not_present" || undefined}>
+            <summary>Choose a node executable</summary>
+            <div className="node-pick">
+              <label htmlFor="node-binary-path">
+                Path to a Hacash fullnode you already have on this computer
+              </label>
+              <input
+                id="node-binary-path"
+                type="text"
+                value={pickedPath}
+                placeholder="Path to fullnode.exe"
+                disabled={busy}
+                onChange={(event) => { setPickedPath(event.target.value); setTrusted(false); }}
+              />
+              <p className="node-warn">HPAY runs the chosen file to read its version. Check the source and verify the file before proceeding.</p>
+              <label className="check-row">
+                <input type="checkbox" checked={trusted} disabled={busy || !pickedPath.trim()}
+                  onChange={(event) => setTrusted(event.target.checked)} />
+                I trust this executable.
+              </label>
+              <button
+                type="button"
+                disabled={busy || !trusted || pickedPath.trim().length === 0}
+                onClick={() =>
+                  void run(
+                    () => api.nodeSupervisorSetBinary(pickedPath.trim()),
+                    (next) => {
+                      setPickedPath("");
+                      setTrusted(false);
+                      return next.binary.source === "picked" && next.binary.path ? "Node executable selected." : null;
+                    },
+                  )
+                }
+              >
+                Check and use file
+              </button>
+              {report.binary.picked_path && (
+                <button type="button" disabled={busy} onClick={() => void run(
+                  () => api.nodeSupervisorSetBinary(null), () => "Cleared the selected file. HPAY will search its default locations.",
+                )}>Use default locations</button>
+              )}
+            </div>
+          </details>
         ) : null}
       </div>
-
-      {report.state === "not_present" || report.state === "blocked" ? (
-        <div className="node-pick">
-          {/*
-            A typed path rather than a file picker, and that is a gap rather
-            than a choice: opening a native picker needs a Tauri dialog plugin
-            this app does not carry yet. Said plainly rather than dressed up.
-          */}
-          <label htmlFor="node-binary-path">
-            Path to a Hacash fullnode you already have on this computer
-          </label>
-          <input
-            id="node-binary-path"
-            type="text"
-            value={pickedPath}
-            placeholder="Path to fullnode.exe"
-            onChange={(event) => setPickedPath(event.target.value)}
-          />
-          <button
-            type="button"
-            disabled={busy || pickedPath.trim().length === 0}
-            onClick={() =>
-              void run(
-                () => api.nodeSupervisorSetBinary(pickedPath.trim()),
-                () => "That file answered as a Hacash fullnode and the wallet will use it.",
-              )
-            }
-          >
-            Use this one
-          </button>
-          <p className="muted">
-            The wallet runs whatever you point it at once, with a config file that does not
-            exist, purely to read the version it prints. That tells it whether the file is a
-            Hacash fullnode without letting it open a port, a folder or a database.
-          </p>
-        </div>
-      ) : null}
-    </div>
+    </>
   );
 }

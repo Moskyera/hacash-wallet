@@ -47,7 +47,7 @@ dependencies = [
 
 [[package]]
 name = "agent-wallet-core"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -86,7 +86,7 @@ dependencies = [
 
 [[package]]
 name = "agent-wallet-runtime"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "agent-wallet-core",
  "hpay-agent-connector",
@@ -1548,7 +1548,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "dust-whisper"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "aes-gcm",
  "axum 0.8.9",
@@ -2277,7 +2277,7 @@ dependencies = [
 
 [[package]]
 name = "hacash-wallet"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "hacash-wallet-core",
  "serde",
@@ -2294,7 +2294,7 @@ dependencies = [
 
 [[package]]
 name = "hacash-wallet-core"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -2338,7 +2338,7 @@ dependencies = [
 
 [[package]]
 name = "hacash-wallet-mobile"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "hacash-wallet-core",
@@ -2473,7 +2473,7 @@ dependencies = [
 
 [[package]]
 name = "hpay-agent-connector"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "async-trait",
  "hex",
@@ -2493,7 +2493,7 @@ dependencies = [
 
 [[package]]
 name = "hpay-agent-types"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2502,7 +2502,7 @@ dependencies = [
 
 [[package]]
 name = "hpay-companion-lan-runtime"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "hpay-companion-protocol",
  "serde_json",
@@ -2512,7 +2512,7 @@ dependencies = [
 
 [[package]]
 name = "hpay-companion-protocol"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "aes-gcm",
  "hex",
@@ -3015,7 +3015,7 @@ dependencies = [
 
 [[package]]
 name = "l2-fast-pay-hub"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -6304,7 +6304,7 @@ dependencies = [
 
 [[package]]
 name = "wallet-tauri-common"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "aes-gcm",
  "agent-wallet-core",

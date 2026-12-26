@@ -211,6 +211,8 @@ commands.allow = [
   "wallet_update_dust_whisper_settings_desktop",
   "wallet_relay_endpoint",
   "wallet_node_supervisor_status",
+  "wallet_node_auto_start",
+  "wallet_set_node_auto_start",
   "wallet_node_supervisor_start",
   "wallet_node_supervisor_stop",
   "wallet_node_supervisor_set_binary",

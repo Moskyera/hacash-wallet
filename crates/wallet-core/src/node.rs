@@ -375,13 +375,60 @@ impl NodeClient {
             "{}/query/fee/average?consumption={}&tx_type={}&unit=mei",
             self.base_url, consumption_bytes, tx_type
         );
-        let body: FeeAverageResponse = http_get_json(url).await?;
+        let mut body: FeeAverageResponse = http_get_json(url).await?;
         if body.ret != 0 {
             return Err(WalletError::Node(body.err.unwrap_or_else(|| {
                 format!("fee/average failed (ret={})", body.ret)
             })));
         }
+        body.normalize_purity()?;
         Ok(body)
+    }
+
+    /// Only a response for the requested hash in a mined block resolves a local send.
+    pub async fn asset_tx_mined(&self, hash: &str) -> WalletResult<bool> {
+        if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Ok(false);
+        }
+        let value: Value =
+            http_get_json(format!("{}/query/transaction?hash={hash}", self.base_url)).await?;
+        Ok(value["ret"] == 0
+            && value["hash"] == hash
+            && value.get("pending").is_none_or(|p| p == false)
+            && value["block"]["height"]
+                .as_u64()
+                .is_some_and(|height| height > 0))
+    }
+
+    pub async fn require_husd_identity(&self) -> WalletResult<()> {
+        let serial = crate::native_asset_send::HUSD_SERIAL;
+        let intro = self.block_intro(1).await?;
+        if intro.height != 1
+            || !intro
+                .hash
+                .eq_ignore_ascii_case(crate::node_discovery::MAINNET_BLOCK_ONE_HASH)
+        {
+            return Err(WalletError::Policy(
+                "HUSD requires the Hacash mainnet block-one anchor".into(),
+            ));
+        }
+        let latest = self.ping().await?;
+        if latest["latest"]["ret"] != 0
+            || latest["latest"]["height"]
+                .as_u64()
+                .is_none_or(|height| height < 787940)
+        {
+            return Err(WalletError::Policy(
+                "Node has not reached HUSD issuance at block 787940".into(),
+            ));
+        }
+        let url = format!("{}/query/asset?serial={serial}", self.base_url);
+        match http_get_json::<Value>(url).await {
+            // Older nodes have no metadata endpoint. Mainnet + serial is the identity.
+            Err(WalletError::NodeHttpStatus { status: 404, .. }) => Ok(()),
+            Err(e) => Err(e),
+            Ok(v) => crate::native_asset_send::validate_husd_metadata(&v),
+        }
     }
 
     pub fn base_url(&self) -> &str {
@@ -633,8 +680,26 @@ pub struct FeeAverageResponse {
     /// pay, so it has to be the node's sentence and not serde's.
     #[serde(default)]
     pub feasible: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "u64_decimal::deserialize")]
     pub purity: u64,
+    #[serde(default)]
+    pub purity_unit: Option<u16>,
+}
+
+impl FeeAverageResponse {
+    pub(crate) fn normalize_purity(&mut self) -> WalletResult<()> {
+        // The 1.4.1 node quotes u232/byte, legacy callers expect u238.
+        // The actual fee comes from feasible (already in HAC), never from this rounding.
+        match self.purity_unit {
+            Some(232) => {
+                self.purity = self.purity.div_ceil(1_000_000);
+                self.purity_unit = Some(238);
+            }
+            None | Some(238) => {}
+            Some(unit) => return Err(WalletError::Node(format!("Unknown fee purity unit {unit}"))),
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, serde::Serialize, Deserialize)]
@@ -834,7 +899,7 @@ pub struct BalanceEntry {
     #[serde(default)]
     pub diamonds: Option<String>,
     #[serde(default)]
-    pub assets: Vec<NativeAssetBalance>,
+    pub assets: Option<Vec<NativeAssetBalance>>,
 }
 
 impl BalanceEntry {
@@ -855,13 +920,16 @@ impl BalanceEntry {
     }
 
     pub fn native_assets(&self) -> WalletResult<Vec<NativeAssetBalance>> {
+        let Some(reported) = self.assets.as_ref() else {
+            return Ok(Vec::new());
+        };
         let max_assets = field::BALANCE_ASSET_MAX;
-        if self.assets.len() > max_assets {
+        if reported.len() > max_assets {
             return Err(WalletError::Node(format!(
                 "native asset list exceeds {max_assets} entries"
             )));
         }
-        let mut assets = self.assets.clone();
+        let mut assets = reported.clone();
         if assets
             .iter()
             .any(|asset| asset.serial == 0 || asset.amount == 0)
@@ -1140,6 +1208,14 @@ mod diamond_metadata_tests {
 
         let error = select_balance_entry(&entries, "1Requested").expect_err("mismatch");
         assert!(error.to_string().contains("requested address"));
+    }
+
+    #[test]
+    fn no_asset_support_is_distinct_from_an_empty_balance() {
+        let missing = parse_balance_entries(json!([{"hacash":"0"}]));
+        let empty = parse_balance_entries(json!([{"hacash":"0","assets":[]}]));
+        assert!(missing[0].assets.is_none());
+        assert_eq!(empty[0].assets.as_deref(), Some(&[][..]));
     }
 
     #[test]

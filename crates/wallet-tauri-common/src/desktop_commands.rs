@@ -5,6 +5,26 @@ use tauri::{AppHandle, Runtime, State};
 
 use crate::state::AppState;
 
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub async fn wallet_node_auto_start(state: State<'_, AppState>) -> Result<bool, String> {
+    Ok(state.inner.lock().await.get_settings().node_auto_start)
+}
+
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub async fn wallet_set_node_auto_start(
+    enabled: bool,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .inner
+        .lock()
+        .await
+        .set_node_auto_start(enabled)
+        .map_err(|e| e.to_string())
+}
+
 /// Save the relay settings and bring the managed relay into line with them.
 ///
 /// Generic over the Tauri runtime on purpose. Written as a bare `AppHandle` it
@@ -69,6 +89,10 @@ pub async fn wallet_node_supervisor_status(
 pub async fn wallet_node_supervisor_start(
     state: State<'_, AppState>,
 ) -> Result<crate::desktop_node::NodeSupervisorReport, String> {
+    let settings = state.inner.lock().await.get_settings();
+    if settings.hardware_signing_mode == "airgap_only" || settings.network_mode != "mainnet" {
+        return Err("Starting the local node requires an online mainnet wallet".into());
+    }
     crate::desktop_node::sync_managed_node(&state.node).await?;
     crate::desktop_node::node_supervisor_status(&state.node).await
 }

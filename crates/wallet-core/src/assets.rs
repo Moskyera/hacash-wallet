@@ -18,6 +18,7 @@ pub struct AssetSummary {
     /// Istanbul HIP-20/native-asset primitive balances.
     #[serde(default)]
     pub native_assets: Vec<NativeAssetBalance>,
+    pub native_assets_available: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -26,6 +27,7 @@ pub(crate) struct AssetSnapshot {
     pub hacd_names: Vec<String>,
     pub btc_wallet_satoshi: u64,
     pub native_assets: Vec<NativeAssetBalance>,
+    pub native_assets_available: bool,
 }
 
 /// Asset-domain state kept behind the existing `WalletService` facade.
@@ -130,6 +132,7 @@ impl AssetService {
             hacd_names,
             btc_wallet_satoshi: balance_entry.btc_satoshi(),
             native_assets: balance_entry.native_assets()?,
+            native_assets_available: balance_entry.assets.is_some(),
         })
     }
 

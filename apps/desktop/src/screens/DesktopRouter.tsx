@@ -12,6 +12,7 @@ import FastPayScreen from "./FastPayScreen";
 import HacdScreen from "./HacdScreen";
 import HistoryScreen from "./HistoryScreen";
 import HomeScreen from "./HomeScreen";
+import FullNodeScreen from "./FullNodeScreen";
 import DualWorkspaceScreen from "./DualWorkspaceScreen";
 import MessagesScreen from "./MessagesScreen";
 import PrivacyScreen from "./PrivacyScreen";
@@ -64,6 +65,7 @@ export type DesktopData = {
 export type DesktopActions = {
   setBusy: (b: boolean) => void;
   setScreen: (s: Screen) => void;
+  onSetupNode?: (enabled: boolean) => void;
   clearMessages: () => void;
   onError: (msg: string) => void;
   onInfo: (msg: string) => void;
@@ -235,7 +237,7 @@ export default function DesktopRouter({ screen, data, actions }: Props) {
 
   const coldBlockedScreen =
     status?.hardware_signing_mode === "airgap_only" &&
-    (["send", "fastpay", "hacd", "quantum", "settings", "advanced"] as Screen[]).includes(
+    (["send", "fastpay", "hacd", "quantum", "settings", "fullnode", "advanced"] as Screen[]).includes(
       screen,
     );
   if (coldBlockedScreen) {
@@ -259,6 +261,7 @@ export default function DesktopRouter({ screen, data, actions }: Props) {
       return (
         <WelcomeScreen
           busy={busy}
+          onSetupNode={actions.onSetupNode}
           onCreate={onCreate}
           onImport={onImport}
           onImportBackup={onImportBackup}
@@ -374,6 +377,7 @@ export default function DesktopRouter({ screen, data, actions }: Props) {
     case "receive":
       return (
         <ReceiveScreen
+          networkMode={status?.network_mode}
           address={status?.address}
           ownedHacdNames={assets?.hacd_names ?? undefined}
           hideAddresses={hideAddresses}
@@ -406,6 +410,7 @@ export default function DesktopRouter({ screen, data, actions }: Props) {
     case "history":
       return (
         <HistoryScreen
+          networkMode={status?.network_mode}
           txHistory={txHistory}
           hideAddresses={hideAddresses}
           hideBalances={hideBalances}
@@ -432,9 +437,22 @@ export default function DesktopRouter({ screen, data, actions }: Props) {
           onSetSendTo={setSendTo}
         />
       );
+    case "fullnode":
+      return status && !status.locked ? (
+        <FullNodeScreen
+          status={status}
+          settings={settings}
+          busy={busy}
+          onSave={onSaveSettings}
+          onSettings={() => setScreen("settings")}
+          onInfo={onInfo}
+          onError={onError}
+        />
+      ) : null;
     case "settings":
       return (
         <SettingsScreen
+          onOpenNode={() => setScreen("fullnode")}
           settings={settings}
           busy={busy}
           onSave={onSaveSettings}

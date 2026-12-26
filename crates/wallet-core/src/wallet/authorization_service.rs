@@ -524,8 +524,14 @@ impl WalletService {
         )?;
         self.ensure_transaction_network_binding(&body_hex).await?;
         let requirement = self.authorization_requirement(self.second_factor_threshold_mei())?;
+        let husd =
+            self.network_mode == "mainnet" && serial == crate::native_asset_send::HUSD_SERIAL;
         let display = exact_transaction_display(
-            "Send HIP-20 asset",
+            if husd {
+                "Send HUSD"
+            } else {
+                "Send HIP-20 asset"
+            },
             &preview.summary,
             &canonical,
             vec![
@@ -535,6 +541,12 @@ impl WalletService {
                 field("Network fee", &preview.fee_wire),
             ]
             .into_iter()
+            .chain(husd.then(|| {
+                field(
+                    "HUSD amount",
+                    &crate::native_asset_send::husd_amount(amount),
+                )
+            }))
             .chain(transport_disclosure_field(plaintext_transport))
             .collect(),
         );
@@ -576,7 +588,17 @@ impl WalletService {
             ));
         };
         self.require_prepared_environment(&node_url)?;
-        let pending = self.begin_pending_history(PaymentRail::L1OnChain, &from, &to, 0.0)?;
+        if self.network_mode == "mainnet" && serial == crate::native_asset_send::HUSD_SERIAL {
+            self.node.require_husd_identity().await?;
+        }
+        let pending = if self.settings.privacy.store_tx_history {
+            Some(
+                self.history
+                    .begin_asset(&from, &to, serial, amount, &self.network_mode)?,
+            )
+        } else {
+            None
+        };
         let label = if summary.is_empty() {
             format!("Send {amount} units of HIP-20 asset #{serial}")
         } else {
@@ -594,7 +616,7 @@ impl WalletService {
                     rail: PaymentRail::L1OnChain,
                     tx_hash: hash,
                     summary: self.summary_with_whisper_notice(label, &submitted),
-                    pending: false,
+                    pending: true,
                 })
             });
         self.finish_prepared_history(pending, result)
@@ -2287,7 +2309,11 @@ impl WalletService {
                     pending_key,
                     &result.tx_hash,
                     &result.summary,
-                    TxStatus::Confirmed,
+                    if result.pending {
+                        TxStatus::Pending
+                    } else {
+                        TxStatus::Confirmed
+                    },
                 )?;
                 Ok(result)
             }

@@ -61,6 +61,7 @@ export function useDesktopWallet(
   const [relayEndpoint, setRelayEndpoint] = useState<RelayEndpoint | null>(null);
   const statusRequestRef = useRef<Promise<WalletStatus> | null>(null);
   const assetTrendWalletRef = useRef<string | null>(null);
+  const balanceRequestRef = useRef(0);
 
   const privacy = status?.privacy ?? DEFAULT_PRIVACY;
   const dustWhisper = status?.dust_whisper ?? DEFAULT_DUST_WHISPER;
@@ -134,12 +135,15 @@ export function useDesktopWallet(
   }, []);
 
   const refreshBalance = useCallback(async () => {
+    const request = ++balanceRequestRef.current;
     try {
       const summary = await api.assetSummary();
+      if (request !== balanceRequestRef.current) return;
       setAssets(summary);
       setBalance(summary.hac_mei);
       setAssetTrends((current) => appendAssetSnapshot(current, summary));
     } catch {
+      if (request !== balanceRequestRef.current) return;
       setAssets(null);
       setBalance(null);
     }
@@ -260,11 +264,14 @@ export function useDesktopWallet(
     refreshRelayEndpoint,
   ]);
 
-  // Load wallet data when unlocking or switching wallets. NOT on every tab click.
+  // A node switch invalidates the previous endpoint's balance as well.
   useEffect(() => {
+    ++balanceRequestRef.current;
     if (!status || status.locked) return;
+    setAssets(null);
+    setBalance(null);
     refreshUnlockedData().catch(() => undefined);
-  }, [status?.locked, status?.address, refreshUnlockedData]);
+  }, [status?.locked, status?.address, status?.node_url, refreshUnlockedData]);
 
   useEffect(() => {
     if (status && !status.locked && (screen === "welcome" || screen === "unlock")) {
@@ -320,7 +327,10 @@ export function useDesktopWallet(
     const id = window.setTimeout(() => {
       refreshHistory().catch(() => undefined);
     }, 0);
-    return () => window.clearTimeout(id);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshHistory();
+    }, 30_000);
+    return () => { window.clearTimeout(id); window.clearInterval(timer); };
   }, [screen, status?.locked, refreshHistory]);
 
   /**
@@ -797,15 +807,16 @@ export function useDesktopWallet(
       setBusy(true);
       clearMessages();
       try {
+        // The node picker and start-on-launch toggle have dedicated commands.
+        // Preserve their current values when changing only the connection.
         const next: WalletSettings = {
-          ...settings,
+          ...(await api.getSettings()),
           node_url: nodeUrl.trim(),
           node_fallback_urls: fallbackUrls,
           auto_node_failover: autoFailover,
         };
         await api.updateSettings(next);
-        await refreshSettings();
-        await refreshStatus();
+        await Promise.all([refreshSettings(), refreshStatus()]);
         onInfo("Node settings saved.");
       } catch (e) {
         onError(String(e));

@@ -2,6 +2,14 @@
 
 Modern, secure desktop wallet for Hacash with encrypted on-device keys, local signing, L1 payments, and L2 Fast Pay routing.
 
+## Desktop 1.1.0
+
+The **Full Node** screen manages a local Hacash node, with optional startup, mainnet checks, sync progress, peer count and disk usage. Choose **Light** for a wallet-only installation or **Full** to include the verified Hacash 1.4.1 executable. The default connection remains unchanged until you explicitly select a node.
+
+**HUSD** is HACD Labs Bridged USD, [mainnet asset #1027](https://explorer.hacash.org/asset/1027). HPAY supports six decimal places, address QR codes, L1 transfers and local outgoing history. Network fees are paid in HAC. The wallet does not operate a bridge or assume a USD exchange rate.
+
+See [Windows builds and verification](docs/desktop-1.1.md) for the two pinned source trees, offline checks and known limits. The legacy development instructions below describe the older SDK and development stack.
+
 ## Security model
 
 | Layer | Technology |

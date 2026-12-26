@@ -169,6 +169,9 @@ export type ConfigWriteOutcome =
   | { outcome: "left_alone"; reason: string };
 
 export type NodeSupervisorReport = {
+  peers_total?: number | null;
+  storage_bytes?: number | null;
+  profile?: "official_1_4_1" | "legacy_1_0" | null;
   state: NodeSupervisorState;
   /** The only field that authorises the word "ours". */
   ours: boolean;
@@ -512,6 +515,9 @@ export type BillSummary = {
 export type TxStatus = "confirmed" | "pending" | "failed";
 
 export type TxRecord = {
+  asset_serial?: string | null;
+  asset_amount?: string | null;
+  network_mode?: "mainnet" | "testnet" | null;
   tx_hash: string;
   rail: string;
   from: string;
@@ -731,7 +737,9 @@ export type QuantumTestResult = {
   metrics: Record<string, unknown>;
 };
 
-export type AssetSummary = import("@hacash/wallet-ui").AssetSummary;
+export type AssetSummary = import("@hacash/wallet-ui").AssetSummary & {
+  native_assets_available?: boolean;
+};
 export type NativeAssetSendPreview = import("@hacash/wallet-ui").NativeAssetSendPreview;
 export type NativeAssetMetadata = import("@hacash/wallet-ui").NativeAssetMetadata;
 
@@ -982,6 +990,8 @@ export const api = {
    * cannot be carried by a converge function's return value. Starts nothing,
    * stops nothing, writes no config.
    */
+  nodeAutoStart: () => invoke<boolean>("wallet_node_auto_start"),
+  setNodeAutoStart: (enabled: boolean) => invoke<void>("wallet_set_node_auto_start", { enabled }),
   nodeSupervisorStatus: () =>
     invoke<NodeSupervisorReport>("wallet_node_supervisor_status"),
   /**

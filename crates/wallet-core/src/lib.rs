@@ -41,6 +41,7 @@ pub mod native_asset_send;
 pub mod node;
 pub mod node_capabilities;
 pub mod node_discovery;
+pub mod official_node;
 pub mod paths;
 pub mod payment;
 pub mod prices;

@@ -7,7 +7,9 @@ import {
   useAssetPrices,
 } from "@hacash/wallet-ui";
 import { useMemo, type ReactNode } from "react";
-import { api, type AssetSummary } from "../api";
+import { api, type AssetSummary, type WalletStatus } from "../api";
+import { formatHusdAmount, loadOtherAssetMetadata, splitNativeAssets } from "../husd";
+import HusdIdentity from "./HusdIdentity";
 import {
   trendDirection,
   trendPolyline,
@@ -24,13 +26,26 @@ import { WALLET_VERSION } from "../walletVersion";
 
 type Props = {
   assets: AssetSummary | null;
+  networkMode?: WalletStatus["network_mode"];
   trends: AssetTrendHistory;
   hideBalances: boolean;
   topHint?: ReactNode;
+  shortcuts?: ReactNode;
 };
 
-export default function BalanceOverview({ assets, trends, hideBalances, topHint }: Props) {
-  const { t } = useLocale();
+export default function BalanceOverview({ assets, networkMode, trends, hideBalances, topHint, shortcuts }: Props) {
+  const { t, locale } = useLocale();
+  const display = useMemo(() => {
+    // Group the whole part without converting the original balance to a float.
+    // Form inputs, clipboard data and transaction amounts stay canonical.
+    const fmt = new Intl.NumberFormat(locale, { numberingSystem: "latn" });
+    const decimal = fmt.formatToParts(1.1).find((p) => p.type === "decimal")?.value ?? ".";
+    return (value: string) => {
+      if (!/^\d+(?:\.\d+)?$/.test(value)) return value;
+      const [whole, fraction] = value.split(".");
+      return fmt.format(BigInt(whole)) + (fraction ? decimal + fraction : "");
+    };
+  }, [locale]);
   const { prices, status: priceStatus } = useAssetPrices(api.fetchAssetPrices);
   const portfolio = assets && prices ? computePortfolioUsd(assets, prices) : null;
 
@@ -66,14 +81,18 @@ export default function BalanceOverview({ assets, trends, hideBalances, topHint 
     !hideBalances && btcChannelSat > 0
       ? `+ ${formatBtcFromSatoshi(btcChannelSat)} in Fast Pay`
       : null;
-  const nativeAssetCount = assets?.native_assets.length ?? 0;
+  const { husd, others } = useMemo(
+    () => splitNativeAssets(assets?.native_assets_available === false ? undefined : assets?.native_assets, networkMode),
+    [assets?.native_assets, assets?.native_assets_available, networkMode],
+  );
+  const nativeAssetCount = others.length;
 
   return (
     <div className="balance-portfolio">
       <div className="balance-portfolio-layout">
         <section className="balance-total-card">
           <div className="balance-portfolio-header">
-            <span className="label">Total portfolio</span>
+            <span className="label">Priced assets</span>
             <span className="wallet-version">HPAY {WALLET_VERSION}</span>
           </div>
           {topHint}
@@ -90,9 +109,9 @@ export default function BalanceOverview({ assets, trends, hideBalances, topHint 
                   <span className="balance-primary-unit">USD</span>
                 </div>
                 <p className="balance-total-usd">
-                  &asymp; {maskBalance(assets?.hac_mei ?? null, hideBalances)} HAC
+                  HAC, HACD and BTC on Hacash
                 </p>
-                {portfolioTrend.length > 1 ? (
+                {portfolioTrend.length > 1 && portfolioTrend.some((v) => v !== portfolioTrend[0]) ? (
                   <svg
                     className={`balance-total-trend asset-trend asset-trend-${trendDirection(portfolioTrend)}`}
                     viewBox="0 0 120 40"
@@ -107,23 +126,33 @@ export default function BalanceOverview({ assets, trends, hideBalances, topHint 
             ) : (
               <>
                 <div className="balance-primary">
-                  <span className="balance-primary-value">{maskBalance(assets?.hac_mei ?? null, hideBalances)}</span>
+                  <span className="balance-primary-value">{display(maskBalance(assets?.hac_mei ?? null, hideBalances))}</span>
                   <span className="balance-primary-unit">HAC</span>
                 </div>
                 <p className="balance-total-usd">{t("prices.unavailable")}</p>
               </>
             )}
           </div>
+          {shortcuts}
         </section>
         <div className="balance-assets-grid">
-          <AssetCard kind="hac" label="HAC" amount={maskBalance(assets?.hac_mei ?? null, hideBalances)} usd={maskUsd(portfolio?.hacUsd, hideBalances)} unitPrice={formatUnitPrice(prices?.hacUsd)} trend={hideBalances ? [] : trends.hac} />
-          <AssetCard kind="hacd" label="HACD" amount={maskAssetCount(hacdCount, hideBalances)} hint={hacdHint} usd={maskUsd(portfolio?.hacdUsd, hideBalances)} unitPrice={formatUnitPrice(prices?.hacdUsd)} trend={hideBalances ? [] : trends.hacd} />
-          <AssetCard kind="hip20" label="HIP-20 assets" amount={hideBalances ? "••••" : `${nativeAssetCount}`} hint={hideBalances ? null : nativeAssetCount === 1 ? "1 native asset" : `${nativeAssetCount} native assets`} usd={nativeAssetCount > 0 ? "Native on Hacash" : "No assets detected"} trend={hideBalances ? [] : trends.hip20} />
-          <AssetCard kind="btc" label="BTC on Hacash" amount={maskBtcFromSatoshi(btcTotalSat || null, hideBalances)} hint={btcChannelHint} usd={maskUsd(portfolio?.btcUsd, hideBalances)} unitPrice={formatUnitPrice(prices?.btcUsd)} trend={hideBalances ? [] : trends.btc} />
+          <AssetCard kind="hac" label="HAC" amount={display(maskBalance(assets?.hac_mei ?? null, hideBalances))} usd={maskUsd(portfolio?.hacUsd, hideBalances)} unitPrice={formatUnitPrice(prices?.hacUsd)} trend={hideBalances ? [] : trends.hac} />
+          <AssetCard kind="hacd" label="HACD" amount={display(maskAssetCount(hacdCount, hideBalances))} hint={hacdHint} usd={maskUsd(portfolio?.hacdUsd, hideBalances)} unitPrice={formatUnitPrice(prices?.hacdUsd)} trend={hideBalances ? [] : trends.hacd} />
+          {networkMode === "mainnet" ? (
+            <article className="balance-asset-card balance-asset-card-husd">
+              <HusdIdentity />
+              <span className="amount">{hideBalances ? "••••" : husd == null ? "N/A" : display(formatHusdAmount(husd))}</span>
+              <span className="usd">Excluded from USD total</span>
+              <span className="husd-network">Hacash mainnet · HIP-20</span>
+            </article>
+          ) : (
+            <AssetCard kind="hip20" label="HIP-20 assets" amount={hideBalances ? "••••" : `${nativeAssetCount}`} hint={hideBalances ? null : nativeAssetCount === 1 ? "1 native asset" : `${nativeAssetCount} native assets`} usd={hideBalances || nativeAssetCount > 0 ? "Native on Hacash" : "No assets detected"} trend={hideBalances ? [] : trends.hip20} />
+          )}
+          <AssetCard kind="btc" label="BTC on Hacash" amount={display(maskBtcFromSatoshi(assets ? btcTotalSat : null, hideBalances))} hint={btcChannelHint} usd={maskUsd(portfolio?.btcUsd, hideBalances)} unitPrice={formatUnitPrice(prices?.btcUsd)} trend={hideBalances ? [] : trends.btc} />
         </div>
       </div>
 
-      <NativeAssetBalances assets={assets?.native_assets ?? []} hidden={hideBalances} loadMetadata={api.queryNativeAssetMetadata} />
+      <NativeAssetBalances assets={others} hidden={hideBalances} loadMetadata={networkMode === "mainnet" ? loadOtherAssetMetadata : undefined} />
 
       {!hideBalances && portfolio && hacdCount != null && hacdCount > 0 ? (
         <p className="muted small-note balance-usd-note">{HACD_MARKET_REFERENCE_NOTICE}</p>
@@ -183,7 +212,7 @@ function AssetCard({ kind, label, amount, hint, usd, unitPrice, trend }: AssetCa
       {hint ? <span className="hint">{hint}</span> : null}
       <span className="usd">{usd}</span>
       {unitPrice ? <span className="balance-asset-unit-price">{unitPrice}</span> : null}
-      <svg
+      {trend.length > 1 && trend.some((v) => v !== trend[0]) && <svg
         className={`asset-trend asset-trend-${direction}`}
         viewBox="0 0 120 30"
         preserveAspectRatio="none"
@@ -191,7 +220,7 @@ function AssetCard({ kind, label, amount, hint, usd, unitPrice, trend }: AssetCa
         aria-label={`${label} balance trend: ${direction}`}
       >
         <polyline key={points} points={points} pathLength="1" />
-      </svg>
+      </svg>}
     </article>
   );
 }
