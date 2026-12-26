@@ -72,14 +72,17 @@ pub const DEFAULT_P2P_PORT: u16 = 3337;
 /// the one lever a machine behind a router that refuses forwarding has.
 pub const BACKBONE_PEERS: u32 = 32;
 
-/// How long a graceful stop is given before the child is killed.
-///
-/// A sled flush plus a p2p shutdown over a 2.66 GB store is not instant, and
-/// an exiting app gets no unbounded grace from the OS. The kill is not a
-/// failure; it is the planned second half, and it is survivable because sled
-/// is crash-safe. What it costs is the last unflushed writes and a recovery
-/// scan, and the claim records that it happened so the next start can say so.
-pub const GRACEFUL_STOP_BUDGET: Duration = Duration::from_secs(20);
+/// DB1 can finish an entire 10,000-block batch after receiving Ctrl+C.
+/// Synchronous writes took over 30 seconds per batch during Windows testing.
+pub const GRACEFUL_STOP_BUDGET: Duration = Duration::from_secs(90);
+
+fn stop_limit(binary: Option<&NodeBinaryReport>) -> Duration {
+    if official::synchronous_store(binary) {
+        GRACEFUL_STOP_BUDGET
+    } else {
+        Duration::from_secs(20)
+    }
+}
 
 /// The three mainnet boot nodes, as the working config on this machine carries
 /// them.
@@ -997,9 +1000,9 @@ pub fn decide(observed: &NodeObservations, config_path: &str) -> NodeSupervisorR
         report.ours = true;
         report.headline = "Stopping your node".to_string();
         report.detail = format!(
-            "The node was asked to shut down cleanly. It is given {} seconds to flush the chain \
-to disk before it is closed the hard way. On a store this size that is not instant.",
-            GRACEFUL_STOP_BUDGET.as_secs()
+            "The node is finishing its current batch and saving the chain. Allow up to {} seconds \
+before HPAY forces it to stop.",
+            stop_limit(observed.binary.as_ref()).as_secs()
         );
         return report;
     }
@@ -1012,7 +1015,14 @@ to disk before it is closed the hard way. On a store this size that is not insta
         report.can_start = true;
         report.headline = "Your node stopped on its own".to_string();
         let joined = observed.last_error_lines.join(" ").to_ascii_lowercase();
-        report.detail = if code == 101 && joined.contains("lock") {
+        report.detail = if joined.contains("boot validate failed [storage]") {
+            report.headline = "Chain database verification failed".into();
+            format!(
+                "The node rejected its saved chain. Keep the existing folder at {} and its logs. \
+To synchronize again, use a separate empty chain folder. HPAY will not delete the original data.",
+                observed.asked_data_dir
+            )
+        } else if code == 101 && joined.contains("lock") {
             format!(
                 "The node exited immediately because another program is already using the chain \
 folder {}. Two programs writing one chain store is how a chain gets corrupted, so it refused \
@@ -1338,12 +1348,10 @@ road, and it is the only one that asks you to type commands."
     report.can_start = true;
     report.headline = "Your node is not running".to_string();
     report.detail = if observed.stopped_hard {
-        format!(
-            "The node was closed the hard way when it did not shut down within {} seconds. \
-Nothing is lost: the chain store survives that. The next start may pause while it checks the \
-last few blocks it had not finished writing.",
-            GRACEFUL_STOP_BUDGET.as_secs()
-        )
+        "HPAY had to force the node to stop. Some recent blocks may need recovery. \
+On restart, wait for the node to verify its database and catch up. If verification fails, \
+preserve the chain folder and check the node log."
+            .to_string()
     } else if let Some(stop) = observed.last_stop {
         // NOT "IT FLUSHED CLEANLY", because that is not a thing this wallet
         // can see. All it knows is that it asked, and that the process ended
@@ -1352,9 +1360,8 @@ last few blocks it had not finished writing.",
         // identical from out here, so the sentence claims only what was
         // observed and names the recovery scan either way.
         format!(
-            "The node was asked to shut down and ended {} seconds later, without having to be \
-closed the hard way. Whether it finished writing its last blocks is not something this wallet can \
-see from outside, so the next start may pause while it checks them. Nothing is lost either way.",
+            "The node exited {} seconds after HPAY requested shutdown. On restart, the node \
+may pause while it checks the saved blocks. Wait for synchronization before using it.",
             stop.seconds
         )
     } else {
@@ -1521,6 +1528,8 @@ struct Supervised {
 #[derive(Default)]
 pub struct NodeProcess {
     inner: Mutex<Option<Supervised>>,
+    // Serialize Stop and application exit without blocking status polls.
+    stop_gate: Mutex<()>,
     // Stop can arrive while a startup probe is running. It cancels the
     // pending launch too, including when the wallet is closing.
     stop_epoch: AtomicU64,
@@ -1945,14 +1954,10 @@ fn request_graceful_stop(pid: u32) -> bool {
     }
 }
 
-/// STOP, AND SAY WHICH HALF DID IT.
-///
-/// Graceful first, time-boxed, then killed. The kill is not a failure, it is
-/// the planned second half: an exiting app gets no unbounded grace, and sled is
-/// crash-safe, so what a kill costs is the last unflushed writes and a recovery
-/// scan on the next start. `stopped_hard` records that it happened so the next
-/// start can say so instead of leaving a person watching an unexplained pause.
+/// Ask our exact child to drain pending writes, then enforce the time limit.
+/// Keep its claim and data lock until the OS confirms the process has exited.
 pub fn stop_managed_node(process: &NodeProcess, budget: Duration) -> Result<bool, String> {
+    let _stop = process.stop_gate.lock().map_err(|e| e.to_string())?;
     let mut guard = process.inner.lock().map_err(|error| error.to_string())?;
     process.stop_epoch.fetch_add(1, Ordering::SeqCst);
     let Some(supervised) = guard.as_mut() else {
@@ -1964,6 +1969,8 @@ pub fn stop_managed_node(process: &NodeProcess, budget: Duration) -> Result<bool
         return Ok(false);
     };
     let pid = supervised.child.id();
+    let started_at = supervised.started_at;
+    let budget = budget.min(stop_limit(supervised.binary_report.as_ref()));
     let mut hard = false;
     let began = Instant::now();
     if supervised
@@ -1976,6 +1983,10 @@ pub fn stop_managed_node(process: &NodeProcess, budget: Duration) -> Result<bool
         let asked = request_graceful_stop(pid);
         let deadline = Instant::now() + budget;
         loop {
+            let supervised = guard
+                .as_mut()
+                .filter(|s| s.child.id() == pid && s.started_at == started_at)
+                .ok_or("The managed node changed during shutdown.")?;
             match supervised.child.try_wait() {
                 Ok(Some(_)) => break,
                 Ok(None) => {}
@@ -1995,7 +2006,10 @@ pub fn stop_managed_node(process: &NodeProcess, budget: Duration) -> Result<bool
                 hard = true;
                 break;
             }
+            // Only the Stop worker sleeps. Polls can still report Stopping.
+            drop(guard);
             std::thread::sleep(Duration::from_millis(150));
+            guard = process.inner.lock().map_err(|error| error.to_string())?;
         }
     }
     // Remove only our claim, and keep the lock until we are done with it.
@@ -2059,9 +2073,9 @@ fn launch_checked(
         None
     };
     let mut command = Command::new(program);
+    official::configure_storage(&mut command, checked.as_ref().map(|(_, report)| report));
     command
         .args(args)
-        .env_remove("HACASH_DATA_DIR")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -2135,6 +2149,10 @@ pub async fn sync_managed_node(process: &NodeProcess) -> Result<(), String> {
     {
         let mut guard = process.inner.lock().map_err(|error| error.to_string())?;
         if let Some(supervised) = guard.as_mut() {
+            // Stop still owns this child and its claim until it records exit.
+            if supervised.stopping_since.is_some() && process.stop_gate.try_lock().is_err() {
+                return Ok(());
+            }
             if supervised
                 .child
                 .try_wait()
@@ -2376,7 +2394,7 @@ pub async fn node_supervisor_status(process: &NodeProcess) -> Result<NodeSupervi
         // green header, a height and the mainnet block one hash on it. Every
         // poll now asks the kernel who actually holds the listener and
         // compares it to this child's own pid.
-        if observed.our_api_line.is_some() {
+        if observed.our_api_line.is_some() && !observed.stopping {
             let holder = api_port_holder(port, pid);
             observed.api_port_holder = holder;
             // The guard is taken and dropped inside this block, deliberately.
@@ -2931,6 +2949,24 @@ mod tests {
     }
 
     #[test]
+    fn a_rejected_database_is_reported_without_claiming_recovery() {
+        let observed = NodeObservations {
+            ours_exit_code: Some(1),
+            asked_data_dir: "C:/isolated/chain".into(),
+            last_error_lines: vec![
+                "boot validate failed [storage]: state root hash does not match the canonical height index".into(),
+            ],
+            ..NodeObservations::default()
+        };
+        let report = decide(&observed, "config");
+        assert_eq!(report.state, NodeState::Failed);
+        assert!(report.headline.contains("verification failed"));
+        assert!(report.detail.contains("C:/isolated/chain"));
+        assert!(report.detail.contains("separate empty chain folder"));
+        assert!(!report.can_stop && !report.ours);
+    }
+
+    #[test]
     fn a_stop_that_had_to_kill_says_so_so_the_next_start_is_not_a_mystery() {
         let report = decide(
             &NodeObservations {
@@ -2953,7 +2989,7 @@ mod tests {
         );
         assert_eq!(report.state, NodeState::Stopped);
         assert!(
-            report.detail.contains("Nothing is lost"),
+            report.detail.contains("preserve the chain folder"),
             "{}",
             report.detail
         );
@@ -3209,7 +3245,7 @@ is the last thing allowed to vouch for a stranger: {}",
             "a flush this wallet cannot see must not be claimed: {}",
             report.detail
         );
-        assert!(report.detail.contains("not something this wallet can see"));
+        assert!(!report.detail.contains("Nothing is lost"));
         assert!(report.detail.contains("may pause while it checks"));
     }
 

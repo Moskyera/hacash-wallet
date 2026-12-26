@@ -11,6 +11,10 @@ Both Windows editions use the same wallet profile. Back up your encrypted wallet
 
 HPAY stores new sled data under `%LOCALAPPDATA%\HacashWallet\chain\mainnet-1.4.1-db1-sled`. The old node database and edited config are preserved. Update checks consult HPAY desktop releases. Node replacement is manual and requires a compatible bundle.
 
+HPAY 1.1.2 always starts a managed Hacash 1.4.1 DB1 node with `HACASH_DB_SYNC=1`. Synchronous writes can slow initial sync. On shutdown HPAY allows up to 90 seconds to finish saving the current batch. Wait for the process to exit before restarting.
+
+This setting cannot repair an earlier inconsistent database. If startup reports a state root or canonical height index mismatch, preserve the affected folder and logs. HPAY leaves the existing files in place. To sync again, stop the node and select a fresh data root using `HACASH_WALLET_NODE_DATA` before opening HPAY. Keep the original chain and wallet files.
+
 ## HUSD
 
 Use the **HUSD** selection in Send or Receive on Hacash mainnet. For example, 12.50 HUSD represents 12,500,000 atomic units. A QR is the Hacash address only. The sender must select asset #1027 separately. Sending directly from another chain is unsupported.

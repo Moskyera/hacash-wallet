@@ -22,6 +22,23 @@ impl NodeProfile {
     }
 }
 
+pub(super) fn synchronous_store(binary: Option<&NodeBinaryReport>) -> bool {
+    binary.is_some_and(|report| {
+        NodeProfile::from_binary(report) == Some(NodeProfile::Official141)
+            && report.database_type == Some(1)
+    })
+}
+
+/// Keep the existing backend-specific directory. The node's block index and
+/// state databases are separate, and both must persist before a restart.
+/// Change only the child's environment, including when launched at startup.
+pub(super) fn configure_storage(command: &mut Command, binary: Option<&NodeBinaryReport>) {
+    command.env_remove("HACASH_DATA_DIR");
+    if synchronous_store(binary) {
+        command.env("HACASH_DB_SYNC", "1");
+    }
+}
+
 pub(super) fn validate_probe(probe: &NodeBinaryProbe) -> Result<(), String> {
     let legacy = probe
         .version
@@ -512,6 +529,56 @@ mod tests {
             searched: Vec::new(),
             picked_path: None,
             picked_problem: None,
+        }
+    }
+
+    #[test]
+    fn official_db1_always_overrides_disabled_sync_without_changing_store() {
+        use std::ffi::OsStr;
+        for backend in ["sled", "leveldb-sys", "rusty-leveldb", "rocksdb"] {
+            let mut report = binary(backend);
+            for source in [NodeBinarySource::Bundled, NodeBinarySource::Picked] {
+                report.source = Some(source);
+                let mut cmd = Command::new("unused");
+                cmd.env("HACASH_DB_SYNC", "0")
+                    .env("HACASH_DATA_DIR", "wrong");
+                configure_storage(&mut cmd, Some(&report));
+                let env = cmd.get_envs().collect::<std::collections::HashMap<_, _>>();
+                assert_eq!(env[OsStr::new("HACASH_DB_SYNC")], Some(OsStr::new("1")));
+                assert_eq!(env[OsStr::new("HACASH_DATA_DIR")], None);
+                assert!(
+                    configuration(&report)
+                        .plan
+                        .data_dir
+                        .ends_with(format!("mainnet-1.4.1-db1-{backend}"))
+                );
+                assert_eq!(stop_limit(Some(&report)), Duration::from_secs(90));
+            }
+        }
+        let mut obs = observation();
+        obs.stopping = true;
+        let report = decide(&obs, "config");
+        assert_eq!(report.state, NodeState::Stopping);
+        assert!(!report.can_start && !report.can_stop);
+        assert!(report.detail.contains("90 seconds"));
+    }
+
+    #[test]
+    fn legacy_unrecognized_and_unchecked_children_keep_existing_sync_policy() {
+        for (version, db) in [
+            ("full node v1.0.10", 8),
+            ("full node v1.4.10", 1),
+            ("full node v1.4.1", 8),
+        ] {
+            let mut report = binary("sled");
+            report.version = Some(version.into());
+            report.database_type = Some(db);
+            for child in [None, Some(&report)] {
+                let mut cmd = Command::new("unused");
+                configure_storage(&mut cmd, child);
+                assert!(cmd.get_envs().all(|(key, _)| key != "HACASH_DB_SYNC"));
+                assert_eq!(stop_limit(child), Duration::from_secs(20));
+            }
         }
     }
 
