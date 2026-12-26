@@ -56,7 +56,7 @@ export function canAdoptNode(report: NodeSupervisorReport): boolean {
 }
 
 export function formatStorage(bytes: number | null | undefined): string {
-  if (bytes == null || !Number.isSafeInteger(bytes) || bytes < 0) return "—";
+  if (bytes == null || !Number.isSafeInteger(bytes) || bytes < 0) return "N/A";
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];
   let value = bytes;
   let unit = 0;

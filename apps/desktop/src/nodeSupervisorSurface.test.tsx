@@ -129,7 +129,7 @@ describe("Full Node Wallet route and process controls", () => {
     ] satisfies Partial<NodeSupervisorReport>[]) {
       expect(canAdoptNode({ ...READY, ...change })).toBe(false);
     }
-    expect(formatStorage(null)).toBe("—");
+    expect(formatStorage(null)).toBe("N/A");
     expect(formatStorage(0)).toBe("0 B");
     expect(walletNodeLabel("http://127.0.0.1:8080")).toBe("Local API");
     expect(walletNodeLabel("https://127.0.0.1.example.org")).toBe("Custom node");

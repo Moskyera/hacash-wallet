@@ -203,9 +203,9 @@ export default function NodeSupervisorPanel({ onInfo, onError, disabled, childre
         {sync ? <NodeSyncProgress view={sync} /> : null}
         {metrics && (
           <dl className="node-metrics">
-            <div><dt>Block height</dt><dd>{report.height?.toLocaleString() ?? "—"}</dd></div>
-            <div><dt>Latest block age</dt><dd>{report.tip_age_seconds == null ? "—" : describeAge(report.tip_age_seconds)}</dd></div>
-            <div><dt>Peers</dt><dd>{peers ?? "—"}</dd></div>
+            <div><dt>Block height</dt><dd>{report.height?.toLocaleString() ?? "N/A"}</dd></div>
+            <div><dt>Latest block age</dt><dd>{report.tip_age_seconds == null ? "N/A" : describeAge(report.tip_age_seconds)}</dd></div>
+            <div><dt>Peers</dt><dd>{peers ?? "N/A"}</dd></div>
             <div><dt>Chain storage</dt><dd>{formatStorage(report.storage_bytes)}</dd></div>
           </dl>
         )}
