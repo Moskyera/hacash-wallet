@@ -2,11 +2,27 @@
 
 Modern, secure desktop wallet for Hacash with encrypted on-device keys, local signing, L1 payments, and L2 Fast Pay routing.
 
-## Desktop 1.1.0
+## Hacash mainnet downloads
+
+[Choose your platform and check the SHA-256 digest](https://moskyera.github.io/). Back up your encrypted wallet offline before an upgrade. The source workspace version can be ahead of an individual platform's published build.
+
+| Platform | Release | Installation |
+|---|---|---|
+| Stable Windows and Linux | [1.0.3](https://github.com/Moskyera/hacash-wallet/releases/tag/v1.0.3-desktop) | Default desktop channel |
+| Android ARM64 | [1.1.2](https://github.com/Moskyera/hacash-wallet/releases/tag/v1.1.2-mobile) | Signed APK for Android 9 and newer |
+| Windows x64 preview | [1.1.0 beta 2](https://github.com/Moskyera/hacash-wallet/releases/tag/v1.1.0-beta.2) | Unsigned Full or Light installer, manual testing only |
+| Linux x64 preview | [1.1.0 beta 1](https://github.com/Moskyera/hacash-wallet/releases/tag/v1.1.0-linux-beta.1) | Light AppImage, Debian package or portable binary |
+| Fast Pay Hub | [1.1.0](https://github.com/Moskyera/hacash-wallet/releases/tag/v1.1.0-hub) | Windows and Linux for operators using a synchronized HPAY-compatible node |
+
+Use previews in a separate OS user profile with a test wallet without funds. They share the stable profile if run as the same user. The desktop updater ignores prereleases.
+
+## Desktop 1.1
 
 The **Full Node** screen manages a local Hacash node, with optional startup, mainnet checks, sync progress, peer count and disk usage. Choose **Light** for a wallet-only installation or **Full** to include the verified Hacash 1.4.1 executable. The default connection remains unchanged until you explicitly select a node.
 
-**HUSD** is HACD Labs Bridged USD, [mainnet asset #1027](https://explorer.hacash.org/asset/1027). HPAY supports six decimal places, address QR codes, L1 transfers and local outgoing history. Network fees are paid in HAC. The wallet does not operate a bridge or assume a USD exchange rate.
+**HUSD** is HACD Labs Bridged USD, [mainnet asset #1027](https://explorer.hacash.org/asset/1027). Desktop and Android 1.1 support six decimal places, address QR codes and L1 transfers. History can scan recent blocks for incoming and outgoing transfer actions. It is not a full account index. Network fees are paid in HAC. The wallet does not operate a bridge or assume a USD exchange rate.
+
+Windows beta 2 adds optional in-app notices for a balance increase and local node synchronization. A balance increase alone cannot confirm a payment. Use History and independently verify the transaction before relying on it.
 
 See [Windows builds and verification](docs/desktop-1.1.md) for the two pinned source trees, offline checks and known limits. The legacy development instructions below describe the older SDK and development stack.
 
