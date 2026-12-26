@@ -29,6 +29,11 @@ pub fn history_path() -> PathBuf {
     wallet_data_root().join("tx_history.json")
 }
 
+/// One verified rolling snapshot. Its presence enables refresh on password unlock.
+pub fn recovery_copy_path() -> PathBuf {
+    wallet_data_root().join("HPAY-recovery.json")
+}
+
 pub fn messenger_path() -> PathBuf {
     wallet_data_root().join("messenger.json")
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AssetSummary, HubFeePayer, L1FeeSpeed, SendPreview, WalletStatus } from "../api";
 import type { PaymentQrPayload } from "../paymentQr";
 import BtcSendPanel from "../components/BtcSendPanel";
@@ -19,9 +19,12 @@ import {
   plainSendBlockedNotice,
   type PaymentAsset,
 } from "@hacash/wallet-ui";
-import type { Screen } from "./types";
+import { greekBlockedNotice, greekHttpDisclosure, useDesktopText } from "../desktopCopy";
+import type { Screen, WalletAsset } from "./types";
 
 type Props = {
+  initialAsset?: WalletAsset;
+  onAssetConsumed?: () => void;
   active: boolean;
   status: WalletStatus | null;
   assets: AssetSummary | null;
@@ -64,6 +67,7 @@ type Props = {
 };
 
 export default function SendScreen({
+  initialAsset = "HAC", onAssetConsumed,
   active,
   status,
   assets,
@@ -99,7 +103,11 @@ export default function SendScreen({
   onNotify,
   onSent,
 }: Props) {
-  const [sendAsset, setSendAsset] = useState<PaymentAsset | "HUSD">("HAC");
+  const tr = useDesktopText();
+  const [sendAsset, setSendAsset] = useState<PaymentAsset | "HUSD">(
+    initialAsset === "HUSD" && status?.network_mode !== "mainnet" ? "HAC" : initialAsset,
+  );
+  useEffect(() => { if (initialAsset !== "HAC") onAssetConsumed?.(); }, [initialAsset, onAssetConsumed]);
   /**
    * The condition that stops this screen, known before anything is typed.
    *
@@ -139,20 +147,20 @@ export default function SendScreen({
 
   return (
     <section className="panel">
-      <h2>Send</h2>
+      <h2>{tr("Send", "Αποστολή")}</h2>
       {sendBlocked ? (
         <div className="alert" role="note">
-          <p>{sendBlocked}</p>
+          <p>{tr(sendBlocked, greekBlockedNotice(status?.node_url))}</p>
           <button type="button" onClick={() => onNavigate("settings")}>
-            Open Settings
+            {tr("Open Settings", "Άνοιγμα ρυθμίσεων")}
           </button>
         </div>
       ) : null}
       {plaintextCost ? (
         <div className="alert" role="note">
-          <p>{plaintextCost}</p>
+          <p>{tr(plaintextCost, greekHttpDisclosure)}</p>
           <button type="button" onClick={() => onNavigate("settings")}>
-            Open Settings
+            {tr("Open Settings", "Άνοιγμα ρυθμίσεων")}
           </button>
         </div>
       ) : null}

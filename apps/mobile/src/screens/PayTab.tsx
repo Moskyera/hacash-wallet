@@ -1,5 +1,6 @@
+import { useMobileText } from "../mobileText";
 import { useState } from "react";
-import AssetSelector from "../components/AssetSelector";
+import AssetSelector, { type MobilePaymentAsset } from "../components/AssetSelector";
 import BtcNetworkNotice from "../components/BtcNetworkNotice";
 import DustWhisperPayOptions from "../components/DustWhisperPayOptions";
 import HacdDiamondVisual from "../components/HacdDiamondVisual";
@@ -14,6 +15,7 @@ import type {
   PlatformSecurityStatus,
   SendPreview,
   WalletSettings,
+  WalletStatus,
 } from "../api";
 import type { L1FeeSpeed } from "../api";
 import { resolveDustWhisper } from "../dustWhisper";
@@ -25,7 +27,6 @@ import {
   isValidHacashAddress,
   normalizeHacdName,
   officialNodePlaintextDisclosure,
-  type PaymentAsset,
 } from "@hacash/wallet-ui";
 import type { PaymentQrPayload } from "../paymentQr";
 import {
@@ -36,6 +37,9 @@ import {
 } from "../fastPayUi";
 
 type Props = {
+  status: WalletStatus | null;
+  asset: MobilePaymentAsset;
+  setAsset: (asset: MobilePaymentAsset) => void;
   assets: AssetSummary | null;
   contacts: SavedContact[];
   sendTo: string;
@@ -80,6 +84,9 @@ type Props = {
 };
 
 export default function PayTab({
+  status,
+  asset,
+  setAsset,
   assets,
   contacts,
   sendTo,
@@ -112,7 +119,6 @@ export default function PayTab({
   onRefresh,
   setBusy,
 }: Props) {
-  const [asset, setAsset] = useState<PaymentAsset>("HAC");
   const [hacdDisplay, setHacdDisplay] = useState<"name" | "visual">("visual");
   const [manualHacd, setManualHacd] = useState("");
   const hacd = useHacdSend({
@@ -133,6 +139,7 @@ export default function PayTab({
     showToast: onToast,
   });
 
+  const tr = useMobileText();
   const primaryHacd = hacd.selected[0] ?? normalizeHacdName(manualHacd);
   const whisper = resolveDustWhisper(dustWhisper);
   const whisperActive = whisper.enabled && whisper.relay_urls.some((u) => u.trim().length > 0);
@@ -169,13 +176,13 @@ export default function PayTab({
    * where they decide.
    */
   const plaintextCost = officialNodePlaintextDisclosure(
-    settings?.node_url,
-    settings?.network_mode,
+    status?.node_url ?? settings?.node_url,
+    status?.network_mode ?? settings?.network_mode,
   );
 
   return (
     <div className="card">
-      <h2>Pay</h2>
+      <h2>{tr("Pay", "Πληρωμή")}</h2>
       {plaintextCost ? (
         <p className="muted small" role="note">
           {plaintextCost}
@@ -183,6 +190,8 @@ export default function PayTab({
       ) : null}
       <AssetSelector
         value={asset}
+        mainnet={status?.network_mode === "mainnet"}
+        disabled={busy}
         onChange={(next) => {
           setAsset(next);
           onResetPreview();
@@ -590,10 +599,12 @@ export default function PayTab({
         </>
       )}
 
-      {asset === "HIP20" && (
+      {(asset === "HIP20" || asset === "HUSD") && (
         <NativeAssetSendPanel
-          active={asset === "HIP20"}
-          assets={assets?.native_assets ?? []}
+          key={`${asset}-${status?.network_mode}-${status?.address}-${status?.node_url}`}
+          mode={asset}
+          status={status}
+          assets={assets?.native_assets}
           busy={busy}
           setBusy={setBusy}
           settings={settings}

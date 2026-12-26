@@ -15,6 +15,8 @@ import {
   WalletSettings,
   WalletStatus,
 } from "../api";
+import { usePortfolio } from "./usePortfolio";
+import { useDesktopText } from "../desktopCopy";
 import { appendAssetSnapshot, emptyAssetTrends } from "../assetTrends";
 import { formatInvokeError } from "../formatInvokeError";
 import { authorizePreparedOperation } from "../preparedAuthorization";
@@ -40,6 +42,9 @@ export function useDesktopWallet(
   const [settings, setSettings] = useState<WalletSettings | null>(null);
   const [balance, setBalance] = useState<number | null>(null);
   const [assets, setAssets] = useState<AssetSummary | null>(null);
+  const tr = useDesktopText();
+  const [clearToken, setClearToken] = useState(0);
+  const portfolio = usePortfolio(status, assets, clearToken);
   const [assetTrends, setAssetTrends] = useState(emptyAssetTrends);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -96,9 +101,12 @@ export function useDesktopWallet(
         s = await api.status();
       }
       setStatus(s);
-      const trendWallet = s.has_wallet && !s.locked ? (s.address ?? null) : null;
+      const trendWallet = s.has_wallet && !s.locked ? JSON.stringify([s.network_mode, s.address, s.node_url]) : null;
       if (assetTrendWalletRef.current !== trendWallet) {
         assetTrendWalletRef.current = trendWallet;
+        ++balanceRequestRef.current;
+        setAssets(null);
+        setBalance(null);
         setAssetTrends(emptyAssetTrends());
       }
       if (!s.has_wallet) {
@@ -271,7 +279,7 @@ export function useDesktopWallet(
     setAssets(null);
     setBalance(null);
     refreshUnlockedData().catch(() => undefined);
-  }, [status?.locked, status?.address, status?.node_url, refreshUnlockedData]);
+  }, [status?.locked, status?.address, status?.network_mode, status?.node_url, refreshUnlockedData]);
 
   useEffect(() => {
     if (status && !status.locked && (screen === "welcome" || screen === "unlock")) {
@@ -817,14 +825,14 @@ export function useDesktopWallet(
         };
         await api.updateSettings(next);
         await Promise.all([refreshSettings(), refreshStatus()]);
-        onInfo("Node settings saved.");
+        onInfo(tr("Node settings saved.", "Οι ρυθμίσεις του κόμβου αποθηκεύτηκαν."));
       } catch (e) {
         onError(String(e));
       } finally {
         setBusy(false);
       }
     },
-    [settings, clearMessages, refreshSettings, refreshStatus, onInfo, onError],
+    [settings, clearMessages, refreshSettings, refreshStatus, onInfo, onError, tr],
   );
 
   const handleChangePassphrase = useCallback(
@@ -955,14 +963,14 @@ export function useDesktopWallet(
       try {
         await api.updatePrivacySettings(privacyDraft);
         await refreshStatus();
-        onInfo("Privacy settings saved.");
+        onInfo(tr("Privacy settings saved.", "Οι ρυθμίσεις απορρήτου αποθηκεύτηκαν."));
       } catch (e) {
         onError(String(e));
       } finally {
         setBusy(false);
       }
     },
-    [clearMessages, refreshStatus, onInfo, onError],
+    [clearMessages, refreshStatus, onInfo, onError, tr],
   );
 
   const handleSaveWhisper = useCallback(
@@ -1022,14 +1030,16 @@ export function useDesktopWallet(
     clearMessages();
     try {
       await api.clearTxHistory();
+      setClearToken((v) => v + 1);
+      setAssetTrends(emptyAssetTrends());
       setTxHistory([]);
-      onInfo("Local transaction history cleared.");
+      onInfo(tr("Local transaction history cleared.", "Το τοπικό ιστορικό συναλλαγών διαγράφηκε."));
     } catch (e) {
       onError(String(e));
     } finally {
       setBusy(false);
     }
-  }, [clearMessages, onInfo, onError]);
+  }, [clearMessages, onInfo, onError, tr]);
 
   const handleCopyAddress = useCallback(async () => {
     if (!status?.address) return;
@@ -1038,13 +1048,14 @@ export function useDesktopWallet(
       await copyWithPrivacyClear(status.address, privacy.clipboard_clear_secs);
       onInfo(
         privacy.clipboard_clear_secs > 0
-          ? `Address copied. clipboard clears in ${privacy.clipboard_clear_secs}s.`
-          : "Address copied.",
+          ? tr(`Address copied. clipboard clears in ${privacy.clipboard_clear_secs}s.`,
+            `Η διεύθυνση αντιγράφηκε. Το πρόχειρο θα καθαριστεί σε ${privacy.clipboard_clear_secs} δευτ.`)
+          : tr("Address copied.", "Η διεύθυνση αντιγράφηκε."),
       );
     } catch (e) {
       onError(String(e));
     }
-  }, [status?.address, privacy.clipboard_clear_secs, clearMessages, onInfo, onError]);
+  }, [status?.address, privacy.clipboard_clear_secs, clearMessages, onInfo, onError, tr]);
 
   const handleSetProfile = useCallback(
     async (profile: string, currentPassphrase: string) => {
@@ -1098,6 +1109,7 @@ export function useDesktopWallet(
     balance,
     assets,
     assetTrends,
+    portfolio,
     error,
     info,
     busy,

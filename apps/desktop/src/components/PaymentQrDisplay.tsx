@@ -1,3 +1,4 @@
+import { useDesktopText } from "../desktopCopy";
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { encodePaymentUri } from "../paymentQr";
@@ -20,6 +21,7 @@ export default function PaymentQrDisplay({
   caption,
   addressOnly = false,
 }: Props) {
+  const tr = useDesktopText();
   const [dataUrl, setDataUrl] = useState<string | null>(null);
   const [uri, setUri] = useState("");
 
@@ -46,7 +48,7 @@ export default function PaymentQrDisplay({
 
   if (hideAddress) {
     return (
-      <p className="muted">Enable address visibility in Privacy to show a receive QR code.</p>
+      <p className="muted">{tr("Enable address visibility in Privacy to show a receive QR code.", "Ενεργοποίησε την προβολή διευθύνσεων στο Απόρρητο για να εμφανιστεί ο κωδικός QR λήψης.")}</p>
     );
   }
   if (!dataUrl) return null;
@@ -54,17 +56,17 @@ export default function PaymentQrDisplay({
   return (
     <div className="payment-qr-block">
       <div className="qr-card">
-        <img src={dataUrl} alt={addressOnly ? "Hacash address QR code" : "Hacash payment QR code"} width={220} height={220} />
+        <img src={dataUrl} alt={addressOnly ? tr("Hacash address QR code", "Κωδικός QR διεύθυνσης Hacash") : tr("Hacash payment QR code", "Κωδικός QR πληρωμής Hacash")} width={220} height={220} />
         <span className="muted small-note">
           {caption ?? (amountMei != null && amountMei > 0
-            ? `Request ${amountMei} HAC`
-            : "Address only. any amount")}
+            ? tr(`Request ${amountMei} HAC`, `Αίτημα για ${amountMei} HAC`)
+            : tr("Address only. any amount", "Μόνο διεύθυνση, οποιοδήποτε ποσό"))}
         </span>
       </div>
       {!addressOnly && (
         <>
           <p className="muted small-note qr-uri-hint">
-            Scan with Send → Scan QR, or any Hacash wallet.
+            {tr("Scan with Send → Scan QR, or any Hacash wallet.", "Σάρωσε από την Αποστολή → Σάρωση QR ή με οποιοδήποτε πορτοφόλι Hacash.")}
           </p>
           <code className="qr-uri-text">{uri}</code>
         </>

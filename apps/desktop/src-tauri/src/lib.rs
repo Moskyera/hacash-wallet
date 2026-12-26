@@ -92,6 +92,8 @@ pub fn run() {
         // registered until mobile exposes that flow.
         .invoke_handler(wallet_tauri_common::wallet_invoke_handler![
             wallet_tauri_common::backup_commands::wallet_export_backup,
+            wallet_tauri_common::commands::wallet_portfolio_samples,
+            wallet_tauri_common::backup_commands::wallet_recovery_copy,
             wallet_tauri_common::backup_commands::wallet_preview_backup,
             wallet_tauri_common::backup_commands::wallet_import_backup,
             wallet_tauri_common::security_commands::wallet_webauthn_register_begin,

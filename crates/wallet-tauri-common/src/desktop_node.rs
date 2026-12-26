@@ -46,8 +46,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod official;
-pub use official::NodeProfile;
-use official::{OfficialReading, configuration, verify_automatic_binary};
+pub(crate) use official::forget_picked_binary;
+pub use official::{NodeProfile, approve_picked_binary};
+use official::{OfficialReading, configuration, verify_binary};
 
 // ---------------------------------------------------------------------------
 // The numbers this supervisor is built around, each one measured rather than
@@ -505,9 +506,9 @@ pub fn parse_version_line(text: &str) -> Option<NodeBinaryProbe> {
     })
 }
 
-/// Confirm a candidate is a Hacash fullnode, without letting it touch anything.
+/// Probe a candidate that was already trusted or explicitly approved.
 ///
-/// Running it with a config path that does not exist is safe by construction:
+/// An actual Hacash node stops when the config path does not exist:
 /// `FullnodeBuilder::from_config_path` errors before `from_ini`, so nothing
 /// binds a port, resolves a data directory or opens a database. One probe
 /// answers three questions at once: whether it is a fullnode, which version,
@@ -572,24 +573,24 @@ pub fn resolve_node_binary(picked: Option<&Path>) -> NodeBinaryReport {
         if chosen.is_some() || picked_problem.is_some() {
             continue;
         }
-        let verdict =
-            match verify_automatic_binary(source, &path).and_then(|()| probe_node_binary(&path)) {
-                Ok(probe) => {
-                    let verdict = format!("{} answered here", probe.version);
-                    chosen = Some((source, path.clone(), probe));
-                    verdict
+        let verdict = match verify_binary(source, &path).and_then(|_guard| probe_node_binary(&path))
+        {
+            Ok(probe) => {
+                let verdict = format!("{} answered here", probe.version);
+                chosen = Some((source, path.clone(), probe));
+                verdict
+            }
+            Err(reason) => {
+                // THE FALL-THROUGH THAT DOES NOT HAPPEN. A pick that has gone
+                // missing stops the search instead of quietly promoting the
+                // next candidate, because "I chose that one" and "the wallet
+                // ran this other one" must never both be true and unsaid.
+                if source == NodeBinarySource::Picked {
+                    picked_problem = Some(reason.clone());
                 }
-                Err(reason) => {
-                    // THE FALL-THROUGH THAT DOES NOT HAPPEN. A pick that has gone
-                    // missing stops the search instead of quietly promoting the
-                    // next candidate, because "I chose that one" and "the wallet
-                    // ran this other one" must never both be true and unsaid.
-                    if source == NodeBinarySource::Picked {
-                        picked_problem = Some(reason.clone());
-                    }
-                    reason
-                }
-            };
+                reason
+            }
+        };
         searched.push(SearchedPath {
             path: path.display().to_string(),
             source,
@@ -2045,7 +2046,7 @@ fn launch_checked(
     if guard.is_some() {
         return Err("HPAY already has a managed node.".into());
     }
-    if let Some((epoch, binary)) = checked.as_ref() {
+    let _binary_guard = if let Some((epoch, binary)) = checked.as_ref() {
         if process.stop_epoch.load(Ordering::SeqCst) != *epoch {
             return Err("Startup was cancelled by a stop request.".into());
         }
@@ -2053,8 +2054,10 @@ fn launch_checked(
         if process.picked_binary().as_deref() != binary.picked_path.as_deref().map(Path::new) {
             return Err("The selected full node changed before startup.".into());
         }
-        verify_automatic_binary(source, program)?;
-    }
+        Some(verify_binary(source, program)?)
+    } else {
+        None
+    };
     let mut command = Command::new(program);
     command
         .args(args)

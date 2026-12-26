@@ -1,14 +1,17 @@
+import { useMobileText, txStatusLabel } from "../mobileText";
 import type { TouchEvent } from "react";
 import { useLocale } from "@hacash/wallet-ui";
 import type { AssetSummary, TxRecord, WalletStatus } from "../api";
 import BalanceOverview from "../components/BalanceOverview";
-import { formatHacMei } from "../privacy";
+import { formatTxAmount } from "../husd";
+import { normalizeTxStatus } from "../txHistory";
 
 type Props = {
   assets: AssetSummary | null;
   status: WalletStatus | null;
   history: TxRecord[];
   hideBalances: boolean;
+  hideAddresses: boolean;
   refreshing: boolean;
   watchOnly: boolean;
   fastPayReady: boolean;
@@ -17,6 +20,8 @@ type Props = {
   onPullEnd: () => void;
   onSend: () => void;
   onReceive: () => void;
+  onSendHusd: () => void;
+  onReceiveHusd: () => void;
   /**
    * Opens Pay with the QR scanner showing. Optional, and the action is left
    * off the screen when it is absent: nothing here may offer a camera the
@@ -34,6 +39,7 @@ export default function HomeTab({
   status,
   history,
   hideBalances,
+  hideAddresses,
   refreshing,
   watchOnly,
   fastPayReady,
@@ -42,6 +48,8 @@ export default function HomeTab({
   onPullEnd,
   onSend,
   onReceive,
+  onSendHusd,
+  onReceiveHusd,
   onScan,
   onHacd,
   onOpenFastPay,
@@ -49,6 +57,7 @@ export default function HomeTab({
   onOpenAgent,
 }: Props) {
   const { t } = useLocale();
+  const tr = useMobileText();
   /*
    * Send and Receive lead, because those are what someone opens a wallet to do
    * and neither had a button on this screen before. Air-gap signing and the
@@ -87,6 +96,9 @@ export default function HomeTab({
       >
         <BalanceOverview
           assets={assets}
+          networkMode={status?.network_mode}
+          onSendHusd={watchOnly || status?.hardware_signing_mode === "airgap_only" ? undefined : onSendHusd}
+          onReceiveHusd={onReceiveHusd}
           hideBalances={hideBalances}
           actions={primaryActions}
           topHint={
@@ -99,23 +111,26 @@ export default function HomeTab({
 
       <section className="mobile-home-card mobile-activity-card">
         <header className="mobile-home-card-heading">
-          <h2>Recent activity</h2>
-          <button type="button" onClick={onOpenHistory}>View all</button>
+          <h2>{tr("Recent activity", "Πρόσφατη δραστηριότητα")}</h2>
+          <button type="button" onClick={onOpenHistory}>{tr("View all", "Προβολή όλων")}</button>
         </header>
         {history.length === 0 ? (
-          <p className="mobile-home-empty">No wallet activity recorded on this device.</p>
+          <p className="mobile-home-empty">{tr("No wallet activity recorded on this device.", "Δεν υπάρχει καταγεγραμμένη δραστηριότητα σε αυτή τη συσκευή.")}</p>
         ) : (
           <div className="mobile-activity-list">
             {history.slice(0, 4).map((row) => (
               <div className="mobile-activity-row" key={`${row.tx_hash}-${row.timestamp}`}>
-                <span className={`activity-mark activity-${row.status ?? "pending"}`} aria-hidden>
-                  {row.rail === "fast_pay" ? "FP" : "L1"}
+                <span className={`activity-mark activity-${normalizeTxStatus(row.status)}`} aria-hidden>
+                  {row.rail === "fast_pay" || row.rail === "L2Fast" ? "FP" : "L1"}
                 </span>
                 <div>
-                  <strong>{row.summary || row.rail}</strong>
+                  <strong>{hideAddresses || hideBalances ? row.rail : row.summary || row.rail}</strong>
                   <small>{row.timestamp}</small>
                 </div>
-                <span className="activity-amount">{formatHacMei(row.amount_mei)} HAC</span>
+                <span className="activity-amount">
+                  {formatTxAmount(row, hideBalances, status?.network_mode)}
+                  <small>{txStatusLabel(normalizeTxStatus(row.status), tr)}</small>
+                </span>
               </div>
             ))}
           </div>

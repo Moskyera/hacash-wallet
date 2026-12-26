@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DesktopCopyProvider } from "./desktopCopy";
+import { usePortfolio } from "./hooks/usePortfolio";
+import type { WalletStatus } from "./api";
 import { LocaleProvider } from "@hacash/wallet-ui";
 import { api, type NativeAssetSendPreview, type PreparedOperationView, type TxRecord } from "./api";
 import { emptyAssetTrends } from "./assetTrends";
@@ -18,6 +21,7 @@ vi.mock("./api", () => ({
   api: {
     queryNativeAssetMetadata: vi.fn(async () => { throw new Error("offline"); }),
     fetchAssetPrices: vi.fn(async () => { throw new Error("offline"); }),
+    portfolioSamples: vi.fn(),
     previewSendNativeAsset: vi.fn(),
     prepareSendNativeAsset: vi.fn(),
     executePreparedNativeAsset: vi.fn(),
@@ -239,5 +243,97 @@ describe("HUSD desktop", () => {
     await settle();
     expect(ui.button("HUSD")).toBeUndefined();
     ui.unmount();
+  });
+});
+
+describe("portfolio tools", () => {
+  const assets = {
+    hac_mei: 7123.125, hacd_count: 4, hacd_names: [], btc_wallet_satoshi: 6,
+    btc_channel_satoshi: 0, native_assets: [husd],
+  };
+  it("routes each asset, respects watch-only and removes all historical amounts when hidden", async () => {
+    const onAsset = vi.fn();
+    const onToggle = vi.fn();
+    const now = Date.now();
+    const samples = [10 * 86400, 2 * 86400, 7200, 3600].map((s, i) => ({
+      at_ms: now - s * 1000, hac: 555.25 + i, hacd: 0, btc_sat: 0,
+    }));
+    const view = (hide: boolean, canSend: boolean) => (
+      <LocaleProvider><BalanceOverview assets={assets} trends={emptyAssetTrends()} networkMode="mainnet"
+        onAsset={onAsset} canSend={canSend} onToggleBalances={onToggle} hideBalances={hide}
+        portfolioSeries={{ samples, retained: true }} /></LocaleProvider>
+    );
+    const ui = mountComponent(view(false, true));
+    await settle();
+    for (const asset of ["HAC", "HACD", "HUSD", "BTC"]) {
+      for (const action of ["Send", "Receive"]) {
+        click(ui.container.querySelector(`button[aria-label="${action} ${asset}"]`)!);
+        expect(onAsset).toHaveBeenLastCalledWith(action.toLowerCase(), asset);
+      }
+    }
+    const slider = () => ui.container.querySelector('[role="slider"]');
+    expect(slider()?.getAttribute("aria-valuemax")).toBe("2");
+    click(ui.button("7d")!);
+    expect(slider()?.getAttribute("aria-valuemax")).toBe("3");
+    click(ui.button("30d")!);
+    expect(slider()?.getAttribute("aria-valuemax")).toBe("4");
+    act(() => { slider()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); });
+    expect(slider()?.getAttribute("aria-valuetext")).toContain("555.25");
+    click(ui.container.querySelector('button[aria-label="Hide balances"]')!);
+    expect(onToggle).toHaveBeenCalledOnce();
+    ui.rerender(view(true, false));
+    expect(slider()).toBeNull();
+    expect(ui.html()).not.toContain("555.25");
+    expect(ui.html()).not.toContain("Send HUSD");
+    expect(ui.html()).toContain("Receive HUSD");
+    ui.unmount();
+  });
+
+  it("never persists an opted-out session, drops hidden readings and handles unavailable storage", async () => {
+    const row = { at_ms: Date.now() - 3_600_000, hac: 13, hacd: 1, btc_sat: 7 };
+    vi.mocked(api.portfolioSamples).mockResolvedValueOnce([row]).mockRejectedValueOnce(new Error("offline"));
+    function Viewer({ enabled, hidden }: { enabled: boolean; hidden: boolean }) {
+      const status = { address: from, locked: false, network_mode: "mainnet",
+        privacy: { hide_balances: hidden, store_tx_history: enabled } } as WalletStatus;
+      const series = usePortfolio(status, assets, 0);
+      return <div>{series.retained ? "retained" : "session"} {series.samples.length}</div>;
+    }
+    const ui = mountComponent(<Viewer enabled={false} hidden={false} />);
+    expect(ui.text()).toContain("session 1");
+    expect(api.portfolioSamples).not.toHaveBeenCalled();
+    ui.rerender(<Viewer enabled hidden={false} />);
+    await settle();
+    expect(ui.text()).toContain("retained 2");
+    ui.rerender(<Viewer enabled hidden />);
+    expect(ui.text()).toContain("session 0");
+    expect(api.portfolioSamples).toHaveBeenCalledOnce();
+    ui.rerender(<Viewer enabled hidden={false} />);
+    await settle();
+    expect(ui.text()).toContain("session 1");
+    ui.unmount();
+  });
+
+  it("opens HUSD directly in Greek, and never carries the mainnet selection onto testnet", async () => {
+    localStorage.setItem("hacash-wallet-locale", "el");
+    const view = (network: "mainnet" | "testnet") =>
+      <LocaleProvider><DesktopCopyProvider>
+        <ReceiveScreen initialAsset="HUSD" address={from} networkMode={network} hideAddresses={false}
+          clipboardSecs={15} busy={false} onCopyAddress={vi.fn()} onNotify={vi.fn()} />
+        <NativeAssetSendPanel {...baseProps} networkMode={network} />
+      </DesktopCopyProvider></LocaleProvider>;
+    const ui = mountComponent(view("mainnet"));
+    try {
+      await settle();
+      expect(ui.text()).toContain("Προεπισκόπηση μεταφοράς HUSD");
+      expect(ui.text()).toContain("Αντιγραφή διεύθυνσης Hacash");
+      expect(ui.text()).toContain("HUSD #1027");
+      expect(QRCode.toDataURL).toHaveBeenLastCalledWith(from, expect.any(Object));
+      ui.rerender(view("testnet"));
+      await settle();
+      expect(ui.text()).not.toContain("HUSD");
+    } finally {
+      ui.unmount();
+      localStorage.removeItem("hacash-wallet-locale");
+    }
   });
 });

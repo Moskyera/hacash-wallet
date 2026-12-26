@@ -982,7 +982,7 @@ mod tests {
 
     fn stored_credential(key_byte: u8, sign_count: u32) -> String {
         let signing_key = SigningKey::from_bytes((&[key_byte; 32]).into()).unwrap();
-        let point = signing_key.verifying_key().to_encoded_point(false);
+        let point = signing_key.verifying_key().to_sec1_point(false);
         let cose = CoseKeyBuilder::new_ec2_pub_key(
             iana::EllipticCurve::P_256,
             point.x().unwrap().to_vec(),

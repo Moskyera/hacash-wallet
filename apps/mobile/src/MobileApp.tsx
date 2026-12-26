@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, BillSummary, type BiometricUnlockStatus } from "./api";
 import BottomNav, { type TabId } from "./components/BottomNav";
+import type { MobilePaymentAsset } from "./components/AssetSelector";
 import BillDetailModal from "./components/BillDetailModal";
 import DappApprovalPanel from "./components/DappApprovalPanel";
 import PrivacyShield from "./components/PrivacyShield";
@@ -41,6 +42,9 @@ export default function MobileApp({ onOpenAgent }: { onOpenAgent?: () => void })
   const session = useWalletSession(showToast);
 
   const [tab, setTab] = useState<TabId>("home");
+  const [selectedAsset, setSelectedAsset] = useState<MobilePaymentAsset>("HAC");
+  const mainnet = session.status?.network_mode === "mainnet";
+  const activeAsset = selectedAsset === "HUSD" && !mainnet ? "HAC" : selectedAsset;
   const [morePage, setMorePage] = useState<MorePage>("menu");
   const [contacts, setContacts] = useState<SavedContact[]>(loadContacts);
   const [privacyHidden, setPrivacyHidden] = useState(false);
@@ -143,7 +147,7 @@ export default function MobileApp({ onOpenAgent }: { onOpenAgent?: () => void })
   }, [session.authScreen, session.privacy.screen_privacy, session.refresh, showToast]);
 
   const navigateToPay = useCallback(
-    (opts?: { openCamera?: boolean }) => {
+    (opts?: { openCamera?: boolean; asset?: "HUSD" }) => {
       if (session.status?.hardware_signing_mode === "airgap_only") {
         payment.setPayScanMode(false);
         setMorePage("airgap");
@@ -151,7 +155,9 @@ export default function MobileApp({ onOpenAgent }: { onOpenAgent?: () => void })
         showToast(t("airgap.coldVaultSignerHint"), "info");
         return;
       }
+      setSelectedAsset(opts?.asset ?? "HAC");
       payment.setPayScanMode(false);
+      if (opts?.asset) payment.resetPreview();
       if (opts?.openCamera) {
         // Show the scanner, but never start the camera on the user's behalf. A wallet
         // that switches the camera on by itself is unpleasant on its own terms, and it
@@ -566,6 +572,7 @@ export default function MobileApp({ onOpenAgent }: { onOpenAgent?: () => void })
         navigateToPay();
         return;
       }
+      if (next === "receive") setSelectedAsset("HAC");
       setTab(next);
       if (next === "more") setMorePage("menu");
     },
@@ -685,6 +692,7 @@ export default function MobileApp({ onOpenAgent }: { onOpenAgent?: () => void })
             status={session.status}
             history={session.history}
             hideBalances={session.privacy.hide_balances}
+            hideAddresses={session.privacy.hide_addresses}
             refreshing={session.refreshing}
             watchOnly={session.watchOnly}
             /*
@@ -706,8 +714,13 @@ export default function MobileApp({ onOpenAgent }: { onOpenAgent?: () => void })
             onPullStart={onBalanceTouchStart}
             onPullMove={onBalanceTouchMove}
             onPullEnd={onBalanceTouchEnd}
-            onSend={() => setTab("pay")}
-            onReceive={() => setTab("receive")}
+            onSend={() => navigateToPay()}
+            onReceive={() => handleTabChange("receive")}
+            onSendHusd={() => navigateToPay({ asset: "HUSD" })}
+            onReceiveHusd={() => {
+              setSelectedAsset("HUSD");
+              setTab("receive");
+            }}
             onScan={() => navigateToPay({ openCamera: true })}
             onHacd={() => setTab("hacd")}
             onOpenFastPay={() => {
@@ -719,6 +732,9 @@ export default function MobileApp({ onOpenAgent }: { onOpenAgent?: () => void })
 
         {tab === "pay" && !session.watchOnly && (
           <PayTab
+            status={session.status}
+            asset={activeAsset}
+            setAsset={setSelectedAsset}
             assets={session.assets}
             busy={session.busy}
             contacts={contacts}
@@ -759,6 +775,9 @@ export default function MobileApp({ onOpenAgent }: { onOpenAgent?: () => void })
 
         {tab === "receive" && (
           <ReceiveTab
+            mainnet={mainnet}
+            asset={activeAsset}
+            setAsset={setSelectedAsset}
             address={session.status?.address}
             ownedHacdNames={session.assets?.hacd_names ?? []}
             receiveAmount={receiveAmount}

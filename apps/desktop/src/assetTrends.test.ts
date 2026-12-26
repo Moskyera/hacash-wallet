@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { chartPoints, cleanSamples, currentSample } from "./portfolio";
 import type { AssetSummary } from "./api";
 import {
   appendAssetSnapshot,
@@ -64,5 +65,39 @@ describe("desktop asset trends", () => {
     const points = trendPolyline([Number.NaN, Number.POSITIVE_INFINITY, -1]);
     expect(points).toBe("4,15 60,15 116,15");
     expect(points).not.toMatch(/NaN|Infinity/);
+  });
+});
+
+describe("local portfolio readings", () => {
+  const now = 1_800_000_000_000;
+  const day = 86_400_000;
+  const sample = (age: number) => ({ at_ms: now - age, hac: 2, hacd: 3, btc_sat: 50_000_000 });
+  it("uses real timestamps, trims stale data and deduplicates each ten-minute interval", () => {
+    const readings = cleanSamples([
+      sample(0), sample(400), sample(550), sample(1_200_000), sample(-100), sample(31 * day),
+      { ...sample(day), hac: NaN }, { ...sample(3 * day), hacd: -1 }, { ...sample(4 * day), btc_sat: .5 },
+    ], now + 50);
+    expect(readings).toEqual([sample(1_200_000), sample(400), sample(0)]);
+  });
+  it("filters 24h, 7d and 30d independently and breaks the line while offline", () => {
+    const readings = [8 * day, 2 * day, day, 600_000, 0].map(sample);
+    const points = chartPoints(readings, 1, null, now);
+    expect(points.map((p) => p.value)).toEqual([2, 2, 2]);
+    expect(points[1].gap).toBe(true);
+    expect(points[2].gap).toBe(false);
+    expect(points[1].x).toBeGreaterThan(290);
+    expect(points.every((p) => p.y === 40)).toBe(true);
+    expect(chartPoints(readings, 7, null, now)).toHaveLength(4);
+    expect(chartPoints(readings, 30, null, now)).toHaveLength(5);
+    expect(chartPoints([sample(day)], 1, null, now)).toEqual([]);
+  });
+  it("uses one price set for the observed holdings, includes channel BTC and never prices HUSD", () => {
+    const current = currentSample(summary({
+      hac_mei: 2, hacd_count: 3, btc_wallet_satoshi: 48_000_000, btc_channel_satoshi: 2_000_000,
+      native_assets: [{ serial: "1027", amount: "9999999999" }],
+    }), now);
+    expect(current).toEqual(sample(0));
+    const prices = { hacUsd: 1.5, hacdUsd: 2, btcUsd: 100 };
+    expect(chartPoints([sample(day), current], 1, prices, now)[1].value).toBe(59);
   });
 });

@@ -1,3 +1,4 @@
+import { useDesktopText } from "../desktopCopy";
 import {
   HOW_IT_WORKS_URL,
   OFFICIAL_NODE_URL,
@@ -21,6 +22,7 @@ type Props = {
 };
 
 export default function SettingsScreen({ settings, busy, onSave, onInfo, onError, onOpenNode }: Props) {
+  const tr = useDesktopText();
   const { t } = useLocale();
   const [nodeUrl, setNodeUrl] = useState(OFFICIAL_NODE_URL);
   const [fallbackText, setFallbackText] = useState("");
@@ -103,7 +105,7 @@ export default function SettingsScreen({ settings, busy, onSave, onInfo, onError
         <LanguageSwitcher />
       </div>
 
-      <AppUpdateSection onInfo={onInfo} onError={onError} />
+      <AppUpdateSection online={settings != null && settings.hardware_signing_mode !== "airgap_only"} onInfo={onInfo} onError={onError} />
 
       <hr className="divider" />
 
@@ -123,10 +125,10 @@ export default function SettingsScreen({ settings, busy, onSave, onInfo, onError
       {onOpenNode && (
         <div className="node-settings-shortcut">
           <div>
-            <h3>Full Node</h3>
-            <p className="muted">Run a local Hacash node, check sync and select the wallet connection.</p>
+            <h3>{tr("Full Node", "Πλήρης κόμβος")}</h3>
+            <p className="muted">{tr("Run a local Hacash node, check sync and select the wallet connection.", "Εκκίνηση τοπικού κόμβου Hacash, έλεγχος συγχρονισμού και επιλογή σύνδεσης πορτοφολιού.")}</p>
           </div>
-          <button type="button" disabled={busy} onClick={onOpenNode}>Manage node</button>
+          <button type="button" disabled={busy} onClick={onOpenNode}>{tr("Manage node", "Διαχείριση κόμβου")}</button>
         </div>
       )}
 

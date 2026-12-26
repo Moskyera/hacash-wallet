@@ -120,6 +120,7 @@ commands.allow = [
   "wallet_set_second_factor_threshold",
   "wallet_status",
   "wallet_tx_history",
+  "wallet_chain_history",
   "wallet_unlock",
   "wallet_unlock_biometric",
   "wallet_update_dust_whisper_settings",

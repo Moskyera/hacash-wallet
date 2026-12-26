@@ -1,3 +1,4 @@
+import { useDesktopText } from "../desktopCopy";
 /**
  * THE NODE SCREEN.
  *
@@ -24,6 +25,7 @@ import { formatInvokeError } from "../formatInvokeError";
 import {
   binaryProvenance, describeAge, formatStorage, nodeSupervisorView, peerCount, syncSampleOf,
 } from "../nodeSupervisor";
+import { greekAge, greekChain, greekNodeDetail, greekOffer, greekReach, greekSync, nodeHeadline } from "../nodeGreek";
 import NodeSyncProgress from "./NodeSyncProgress";
 
 type Props = {
@@ -43,6 +45,7 @@ type Props = {
 const POLL_MS = 3000;
 
 export default function NodeSupervisorPanel({ onInfo, onError, disabled, children }: Props) {
+  const tr = useDesktopText();
   const [report, setReport] = useState<NodeSupervisorReport | null>(null);
   const [changing, setChanging] = useState(false);
   const [readError, setReadError] = useState("");
@@ -103,15 +106,16 @@ export default function NodeSupervisorPanel({ onInfo, onError, disabled, childre
       <>
         {children?.(null, changing)}
         <div className="node-supervisor" data-testid="node-supervisor">
-          <h3>Local node</h3>
-          {readError ? <p role="alert" className="node-warn">Status unavailable. {readError}</p> :
-            <p className="muted">Checking this computer for a node…</p>}
+          <h3>{tr("Local node", "Τοπικός κόμβος")}</h3>
+          {readError ? <p role="alert" className="node-warn">{tr("Status unavailable.", "Η κατάσταση δεν είναι διαθέσιμη.")} {readError}</p> :
+            <p className="muted">{tr("Checking this computer for a node…", "Αναζήτηση κόμβου στον υπολογιστή…")}</p>}
         </div>
       </>
     );
   }
 
   const view = nodeSupervisorView(report);
+  const greek = tr("en", "el") === "el";
   const provenance = binaryProvenance(report);
 
   /**
@@ -184,32 +188,32 @@ export default function NodeSupervisorPanel({ onInfo, onError, disabled, childre
       <div className="node-supervisor" data-testid="node-supervisor" data-state={view.state}>
         <div className="node-machine">
           <div>
-            <span className="node-kicker">Local node</span>
-            <h3>{report.binary.version ?? "Hacash full node"}</h3>
+            <span className="node-kicker">{tr("Local node", "Τοπικός κόμβος")}</span>
+            <h3>{report.binary.version ?? tr("Hacash full node", "Πλήρης κόμβος Hacash")}</h3>
           </div>
           {report.binary.path && (
             <span className="node-source">
-              {report.binary.source === "bundled" ? "Bundled" : report.binary.source === "picked" ? "Selected file" : "Local file"}
+              {report.binary.source === "bundled" ? tr("Bundled", "Περιλαμβάνεται στο HPAY") : report.binary.source === "picked" ? tr("Selected file", "Επιλεγμένο αρχείο") : tr("Local file", "Τοπικό αρχείο")}
             </span>
           )}
         </div>
         <p data-testid="node-headline" className={`node-headline tone-${view.tone}`}>
-          {view.headline}
+          {tr(view.headline, nodeHeadline(report))}
         </p>
         {/*
           THE SYNC, WHEN THERE IS ONE. Chain answer first, then the distance,
           then the time, and no element that fills unless both heights are real.
         */}
-        {sync ? <NodeSyncProgress view={sync} /> : null}
+        {sync ? <NodeSyncProgress view={greek ? greekSync(report, sync, samples) : sync} /> : null}
         {metrics && (
           <dl className="node-metrics">
-            <div><dt>Block height</dt><dd>{report.height?.toLocaleString() ?? "N/A"}</dd></div>
-            <div><dt>Latest block age</dt><dd>{report.tip_age_seconds == null ? "N/A" : describeAge(report.tip_age_seconds)}</dd></div>
-            <div><dt>Peers</dt><dd>{peers ?? "N/A"}</dd></div>
-            <div><dt>Chain storage</dt><dd>{formatStorage(report.storage_bytes)}</dd></div>
+            <div><dt>{tr("Block height", "Ύψος μπλοκ")}</dt><dd>{report.height?.toLocaleString() ?? "N/A"}</dd></div>
+            <div><dt>{tr("Latest block age", "Ηλικία τελευταίου μπλοκ")}</dt><dd>{report.tip_age_seconds == null ? "N/A" : tr(describeAge(report.tip_age_seconds), greekAge(report.tip_age_seconds))}</dd></div>
+            <div><dt>{tr("Peers", "Συνδέσεις")}</dt><dd>{peers ?? "N/A"}</dd></div>
+            <div><dt>{tr("Chain storage", "Χώρος αλυσίδας")}</dt><dd>{formatStorage(report.storage_bytes)}</dd></div>
           </dl>
         )}
-        {metrics && peers === 0 && <p className="node-warn">No connected peers. Transactions may not reach the network.</p>}
+        {metrics && peers === 0 && <p className="node-warn">{tr("No connected peers. Transactions may not reach the network.", "Δεν υπάρχουν συνδέσεις με άλλους κόμβους. Οι συναλλαγές ενδέχεται να μη φτάσουν στο δίκτυο.")}</p>}
 
         <div className="node-actions">
           {view.canStart ? (
@@ -222,11 +226,11 @@ export default function NodeSupervisorPanel({ onInfo, onError, disabled, childre
                   // Only the states where a child of ours is actually running now
                   // count as "started". Everything else already says why on the
                   // panel itself, in a sentence that stays put.
-                  next.ours && next.state !== "failed" ? "Local node started." : null,
+                  next.ours && next.state !== "failed" ? tr("Local node started.", "Ο τοπικός κόμβος ξεκίνησε.") : null,
                 )
               }
             >
-              Start my node
+              {tr("Start my node", "Εκκίνηση κόμβου")}
             </button>
           ) : null}
           {/*
@@ -241,26 +245,35 @@ export default function NodeSupervisorPanel({ onInfo, onError, disabled, childre
                 disabled={busy}
                 onClick={() =>
                   void run(api.nodeSupervisorStop, (next) =>
-                    next.ours ? null : "The node this wallet started has been stopped.",
+                    next.ours ? null : tr("The node this wallet started has been stopped.", "Ο κόμβος που εκκίνησε το πορτοφόλι σταμάτησε."),
                   )
                 }
               >
-                Stop my node
+                {tr("Stop my node", "Διακοπή κόμβου")}
               </button>
               <button type="button" disabled={busy} onClick={() =>
                 void run(restart, (next) => {
-                  if (!next.ours && next.state === "stopped") return "Node stopped. Check the report before starting it again.";
-                  return next.ours && next.state !== "failed" ? "Node restarted." : null;
+                  if (!next.ours && next.state === "stopped") return tr("Node stopped. Check the report before starting it again.", "Ο κόμβος σταμάτησε. Έλεγξε την αναφορά πριν τον εκκινήσεις ξανά.");
+                  return next.ours && next.state !== "failed" ? tr("Node restarted.", "Ο κόμβος επανεκκινήθηκε.") : null;
                 })
-              }>Restart</button>
+              }>{tr("Restart", "Επανεκκίνηση")}</button>
             </>
           ) : null}
-          {changing && <span role="status">Updating node…</span>}
+          {changing && <span role="status">{tr("Updating node…", "Αλλαγή κατάστασης κόμβου…")}</span>}
         </div>
 
         <p data-testid="node-detail" className="muted">
-          {view.detail}
+          {tr(view.detail, greekNodeDetail(report))}
         </p>
+        {greek && (
+          <details className="node-files" open={view.tone === "bad" || report.state === "blocked" || undefined}>
+            <summary>Τεχνικές λεπτομέρειες κόμβου</summary>
+            <p>{report.headline} · {report.detail}</p>
+            <p>{report.watching}</p>
+            {report.reach && <p>{report.reach}</p>}
+            {report.offers?.map((offer) => <p key={offer}>{offer}</p>)}
+          </details>
+        )}
 
         {/*
           The loose height line, for the states the sync block does not cover.
@@ -269,7 +282,7 @@ export default function NodeSupervisorPanel({ onInfo, onError, disabled, childre
         */}
         {!sync && view.progress ? (
           <p data-testid="node-progress" className="node-progress">
-            {view.progress}
+            {tr(view.progress, `Μπλοκ ${report.height?.toLocaleString("el") ?? "N/A"}`)}
           </p>
         ) : null}
 
@@ -280,7 +293,7 @@ export default function NodeSupervisorPanel({ onInfo, onError, disabled, childre
         */}
         {!sync && view.watching ? (
           <p data-testid="node-watching" className={`node-watching tone-${view.tone}`}>
-            {view.watching}
+            {tr(view.watching, greekChain(report))}
           </p>
         ) : null}
 
@@ -291,12 +304,15 @@ export default function NodeSupervisorPanel({ onInfo, onError, disabled, childre
         */}
         {view.reach ? (
           <p data-testid="node-reach" className="muted">
-            {view.reach}
+            {tr(view.reach, greekReach(report))}
           </p>
         ) : null}
 
         <p data-testid="node-ownership" className="muted">
-          {view.ownership}
+          {tr(view.ownership, report.ours
+            ? "Το HPAY εκκίνησε τον κόμβο και μπορεί να τον σταματήσει. Ο κόμβος σταματά όταν κλείνεις το HPAY."
+            : report.state === "foreign" ? "Ο κόμβος ανήκει σε άλλη διεργασία. Το HPAY δεν μπορεί να τον σταματήσει."
+            : "Το HPAY δεν εκτελεί κόμβο.")}
         </p>
 
         {/*
@@ -308,7 +324,7 @@ export default function NodeSupervisorPanel({ onInfo, onError, disabled, childre
         */}
         {report.config && report.config.outcome === "left_alone" ? (
           <p data-testid="node-config-untouched" className="node-warn">
-            {report.config.reason}
+            {greek && "Το HPAY διατήρησε τις υπάρχουσες ρυθμίσεις. "}{report.config.reason}
           </p>
         ) : null}
 
@@ -321,14 +337,14 @@ export default function NodeSupervisorPanel({ onInfo, onError, disabled, childre
         {view.offers.length > 0 ? (
           <ul data-testid="node-offers">
             {view.offers.map((offer) => (
-              <li key={offer}>{offer}</li>
+              <li key={offer}>{tr(offer, greekOffer(offer))}</li>
             ))}
           </ul>
         ) : null}
 
         {view.searched.length > 0 && report.state === "not_present" ? (
           <details data-testid="node-searched">
-            <summary>Where this wallet looked</summary>
+            <summary>{tr("Where this wallet looked", "Θέσεις αναζήτησης κόμβου")}</summary>
             <ul>
               {view.searched.map((entry) => (
                 <li key={entry.path}>
@@ -341,37 +357,39 @@ export default function NodeSupervisorPanel({ onInfo, onError, disabled, childre
 
         {report.ours || provenance ? (
           <details className="node-files">
-            <summary>Node files and ports</summary>
-            {provenance && <p data-testid="node-provenance" className="muted">{provenance}</p>}
+            <summary>{tr("Node files and ports", "Αρχεία και θύρες κόμβου")}</summary>
+            {provenance && <p data-testid="node-provenance" className="muted">{tr(provenance, `${report.binary.version ?? "Hacash"} · ${report.binary.path}${
+              ["found", "legacy"].includes(report.binary.source ?? "") ? " · Η προέλευση του αρχείου δεν έχει επαληθευτεί." : ""
+            }`)}</p>}
             <dl data-testid="node-locations">
-              <dt>Chain folder</dt><dd><code>{report.data_dir}</code></dd>
-              <dt>Configuration</dt><dd><code>{report.config_path}</code></dd>
+              <dt>{tr("Chain folder", "Φάκελος αλυσίδας")}</dt><dd><code>{report.data_dir}</code></dd>
+              <dt>{tr("Configuration", "Ρυθμίσεις")}</dt><dd><code>{report.config_path}</code></dd>
               <dt>API</dt><dd><code>{report.api_url}</code></dd>
-              <dt>Peer port</dt><dd><code>{report.p2p_port}</code></dd>
+              <dt>{tr("Peer port", "Θύρα συνδέσεων")}</dt><dd><code>{report.p2p_port}</code></dd>
             </dl>
           </details>
         ) : null}
 
         {!report.ours && report.state !== "foreign" ? (
           <details className="node-files" open={report.state === "not_present" || undefined}>
-            <summary>Choose a node executable</summary>
+            <summary>{tr("Choose a node executable", "Επιλογή εκτελέσιμου αρχείου")}</summary>
             <div className="node-pick">
               <label htmlFor="node-binary-path">
-                Path to a Hacash fullnode you already have on this computer
+                {tr("Path to a Hacash fullnode you already have on this computer", "Διαδρομή εγκατεστημένου πλήρους κόμβου Hacash στον υπολογιστή")}
               </label>
               <input
                 id="node-binary-path"
                 type="text"
                 value={pickedPath}
-                placeholder="Path to fullnode.exe"
+                placeholder={tr("Path to fullnode.exe", "Διαδρομή προς το fullnode.exe")}
                 disabled={busy}
                 onChange={(event) => { setPickedPath(event.target.value); setTrusted(false); }}
               />
-              <p className="node-warn">HPAY runs the chosen file to read its version. Check the source and verify the file before proceeding.</p>
+              <p className="node-warn">{tr("HPAY runs the chosen file to read its version. Check the source and verify the file before proceeding.", "Το HPAY εκτελεί το αρχείο για να διαβάσει την έκδοσή του. Έλεγξε την πηγή και επαλήθευσε το αρχείο πριν συνεχίσεις.")}</p>
               <label className="check-row">
                 <input type="checkbox" checked={trusted} disabled={busy || !pickedPath.trim()}
                   onChange={(event) => setTrusted(event.target.checked)} />
-                I trust this executable.
+                {tr("I trust this executable.", "Εμπιστεύομαι το εκτελέσιμο αρχείο.")}
               </label>
               <button
                 type="button"
@@ -382,17 +400,17 @@ export default function NodeSupervisorPanel({ onInfo, onError, disabled, childre
                     (next) => {
                       setPickedPath("");
                       setTrusted(false);
-                      return next.binary.source === "picked" && next.binary.path ? "Node executable selected." : null;
+                      return next.binary.source === "picked" && next.binary.path ? tr("Node executable selected.", "Επιλέχθηκε εκτελέσιμο αρχείο κόμβου.") : null;
                     },
                   )
                 }
               >
-                Check and use file
+                {tr("Check and use file", "Έλεγχος και χρήση αρχείου")}
               </button>
               {report.binary.picked_path && (
                 <button type="button" disabled={busy} onClick={() => void run(
-                  () => api.nodeSupervisorSetBinary(null), () => "Cleared the selected file. HPAY will search its default locations.",
-                )}>Use default locations</button>
+                  () => api.nodeSupervisorSetBinary(null), () => tr("Cleared the selected file. HPAY will search its default locations.", "Η επιλογή καταργήθηκε. Το HPAY θα αναζητήσει το αρχείο στις προεπιλεγμένες θέσεις."),
+                )}>{tr("Use default locations", "Χρήση προεπιλεγμένων θέσεων")}</button>
               )}
             </div>
           </details>

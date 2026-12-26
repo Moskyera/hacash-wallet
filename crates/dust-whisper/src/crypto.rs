@@ -11,7 +11,7 @@ use crate::protocol::{HKDF_INFO, PROTOCOL_VERSION, WhisperInnerPayload, WhisperS
 const NONCE_LEN: usize = 12;
 
 pub fn generate_relay_keypair() -> ([u8; 32], [u8; 32]) {
-    let secret = StaticSecret::random_from_rng(rand::thread_rng());
+    let secret = StaticSecret::random();
     let public = PublicKey::from(&secret);
     (secret.to_bytes(), public.to_bytes())
 }
@@ -41,7 +41,7 @@ pub fn encrypt_payload(
     inner: &WhisperInnerPayload,
 ) -> WhisperResult<WhisperSubmitRequest> {
     let relay_pk = PublicKey::from(*relay_pubkey_bytes);
-    let ephemeral = EphemeralSecret::random_from_rng(rand::thread_rng());
+    let ephemeral = EphemeralSecret::random();
     let ephemeral_pk = PublicKey::from(&ephemeral);
     let shared = ephemeral.diffie_hellman(&relay_pk);
 

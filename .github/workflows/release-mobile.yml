@@ -56,6 +56,8 @@ jobs:
           java-version: "21"
 
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
 
       - name: Install pinned Android SDK, NDK and Rust target
         run: |
@@ -236,6 +238,8 @@ jobs:
           java-version: "21"
 
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
 
       - name: Install pinned Android signing tools
         run: sdkmanager "build-tools;36.0.0"
@@ -401,6 +405,8 @@ jobs:
           java-version: "21"
 
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
 
       - name: Install Android signature verification tool
         run: sdkmanager "build-tools;36.0.0"
@@ -434,6 +440,9 @@ jobs:
             - Android 9 or newer
             - arm64-v8a
             - Signed APK with pinned release certificate
+            - Mainnet HUSD #1027 transfers, 6 decimals, fees in HAC. Use only a Hacash address.
+            - Dashboard shortcuts, Greek labels and an on-demand on-chain transfer view.
+            - Keep a verified offline backup before upgrading. Check the recipient, network, asset and fee before approval.
             - AI Agent Wallet as a BOUNDED MAINNET pilot. It spends real HAC.
               This APK is built with `--features agent-wallet-bounded-mainnet-pilot`,
               so "testnet" would be false.

@@ -63,9 +63,7 @@ struct GhRelease {
     tag_name: String,
     name: Option<String>,
     body: Option<String>,
-    #[serde(default)]
     draft: bool,
-    #[serde(default)]
     prerelease: bool,
     assets: Vec<GhAsset>,
 }
@@ -104,17 +102,44 @@ impl UpdateChannel {
 pub(crate) struct UpdateTarget {
     os: String,
     arch: String,
+    edition: WindowsEdition,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WindowsEdition {
+    // Existing MSI / portable installations keep their previous preference.
+    Legacy,
+    Light,
+    Full,
+}
+
+fn windows_edition(dir: &std::path::Path) -> WindowsEdition {
+    if dir.join("hacash").join("fullnode.exe").is_file() {
+        WindowsEdition::Full
+    } else if dir.join("uninstall.exe").is_file() {
+        WindowsEdition::Light
+    } else {
+        WindowsEdition::Legacy
+    }
 }
 
 impl UpdateTarget {
     pub(crate) fn current() -> Self {
-        Self::from_parts(std::env::consts::OS, std::env::consts::ARCH)
+        let mut target = Self::from_parts(std::env::consts::OS, std::env::consts::ARCH);
+        if target.os == "windows"
+            && let Ok(exe) = std::env::current_exe()
+            && let Some(dir) = exe.parent()
+        {
+            target.edition = windows_edition(dir);
+        }
+        target
     }
 
     fn from_parts(os: &str, arch: &str) -> Self {
         Self {
             os: os.to_ascii_lowercase(),
             arch: arch.to_ascii_lowercase(),
+            edition: WindowsEdition::Legacy,
         }
     }
 
@@ -336,6 +361,18 @@ fn is_newer(latest: (u32, u32, u32), current: (u32, u32, u32)) -> bool {
 }
 
 fn update_asset_priority(target: &UpdateTarget, version: &str, name: &str) -> Option<u8> {
+    // An update must not remove the supervised node, or install one into
+    // a wallet whose owner selected Light. Never fall back across editions.
+    if target.os == "windows" && target.arch == "x86_64" {
+        let suffix = match target.edition {
+            WindowsEdition::Full => Some("full-setup.exe"),
+            WindowsEdition::Light => Some("setup.exe"),
+            WindowsEdition::Legacy => None,
+        };
+        if let Some(suffix) = suffix {
+            return (name == format!("hacash-wallet-desktop-v{version}-x64-{suffix}")).then_some(0);
+        }
+    }
     match (target.os.as_str(), target.arch.as_str()) {
         ("android", "aarch64") if name == format!("hacash-wallet-mobile-v{version}-arm64.apk") => {
             Some(0)
@@ -396,6 +433,16 @@ fn eligible_assets(
         .iter()
         .filter_map(|asset| {
             let priority = update_asset_priority(target, &version, &asset.name)?;
+            if release
+                .assets
+                .iter()
+                .filter(|other| other.name == asset.name)
+                .count()
+                != 1
+                || (asset.digest.is_some() && normalized_asset_digest(asset).is_none())
+            {
+                return None;
+            }
             if asset.state != "uploaded"
                 || !(100_000..=max_size).contains(&asset.size)
                 || validate_release_asset_url(
@@ -459,6 +506,20 @@ where
     None
 }
 
+fn latest_stable_release(
+    releases: Vec<GhRelease>,
+    channel: UpdateChannel,
+) -> Option<(GhRelease, (u32, u32, u32))> {
+    releases
+        .into_iter()
+        .filter(|release| !release.draft && !release.prerelease)
+        .filter_map(|release| {
+            let version = parse_release_triplet(&release.tag_name, channel)?;
+            Some((release, version))
+        })
+        .max_by_key(|(_, version)| *version)
+}
+
 pub async fn check_app_update(
     current_version: &str,
     offers: &UpdateOfferStore,
@@ -477,35 +538,31 @@ async fn check_app_update_for_target(
 
     let url = format!("https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=40");
     let client = updater_http_client()?;
-    let releases: Vec<GhRelease> = client
+    let mut response = client
         .get(&url)
         .send()
         .await
         .map_err(|error| format!("release check: {error}"))?
         .error_for_status()
-        .map_err(|error| format!("release check: {error}"))?
-        .json()
-        .await
         .map_err(|error| format!("release check: {error}"))?;
 
-    let mut best: Option<(GhRelease, (u32, u32, u32))> = None;
-    for release in releases {
-        if release.draft || release.prerelease {
-            continue;
+    // Bound the metadata request too. A scheduled check must not allocate an
+    // arbitrarily large release-list response in the wallet process.
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| format!("release check: {e}"))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > 4 * 1024 * 1024 {
+            return Err("The release list exceeded 4 MiB.".into());
         }
-        let Some(triplet) = parse_release_triplet(&release.tag_name, channel) else {
-            continue;
-        };
-        if best
-            .as_ref()
-            .map(|(_, value)| triplet > *value)
-            .unwrap_or(true)
-        {
-            best = Some((release, triplet));
-        }
+        bytes.extend_from_slice(&chunk);
     }
+    let releases: Vec<GhRelease> =
+        serde_json::from_slice(&bytes).map_err(|e| format!("release check: {e}"))?;
 
-    let Some((release, latest_triplet)) = best else {
+    let Some((release, latest_triplet)) = latest_stable_release(releases, channel) else {
         return Err(format!(
             "no compatible {} release was found in the official repository",
             channel.as_str()
@@ -582,11 +639,13 @@ async fn load_sha256_from_release_sums(
         version_text(version),
         channel.as_str()
     );
-    let sums = release
-        .assets
-        .iter()
-        .find(|asset| asset.name == name)
+    let mut matching = release.assets.iter().filter(|asset| asset.name == name);
+    let sums = matching
+        .next()
         .ok_or_else(|| "release checksum file is missing".to_string())?;
+    if matching.next().is_some() {
+        return Err("duplicate release checksum file".into());
+    }
     if sums.state != "uploaded" || !(1..=MAX_SUMS_BYTES).contains(&sums.size) {
         return Err("release checksum file has an invalid state or size".into());
     }
@@ -674,6 +733,7 @@ fn updater_http_client() -> Result<reqwest::Client, String> {
         }
     });
     reqwest::Client::builder()
+        .no_proxy()
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(45))
         .user_agent(concat!(

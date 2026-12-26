@@ -1,3 +1,4 @@
+import { useDesktopText } from "../desktopCopy";
 import {
   NativeAssetSendForm,
   type NativeAssetBalance,
@@ -43,6 +44,7 @@ export default function NativeAssetSendPanel({
   onNotify,
   onSent,
 }: Props) {
+  const tr = useDesktopText();
   const { husd, others } = splitNativeAssets(assets, networkMode);
   const confirm = async (preview: NativeAssetSendPreview) => {
     const prepared = await api.prepareSendNativeAsset(
@@ -51,23 +53,23 @@ export default function NativeAssetSendPanel({
       preview.amount,
     );
     if (mode === "HUSD" && !matchesHusdPreview(prepared, preview)) {
-      throw new Error("HUSD payment details or the HAC fee changed. Review a new preview before signing.");
+      throw new Error(tr("HUSD payment details or the HAC fee changed. Review a new preview before signing.", "Τα στοιχεία πληρωμής HUSD ή το τέλος σε HAC άλλαξαν. Έλεγξε νέα προεπισκόπηση πριν υπογράψεις."));
     }
     await authorizePreparedOperation(prepared, nativeBioAvailable);
     const result = await api.executePreparedNativeAsset(prepared.id);
     const name = mode === "HUSD" ? "HUSD" : "HIP-20";
-    onNotify(`${name} transfer submitted · ${maskHash(result.tx_hash, hideAddresses)}`, "success");
+    onNotify(`${tr(`${name} transfer submitted`, `Υποβλήθηκε η μεταφορά ${name}`)} · ${maskHash(result.tx_hash, hideAddresses)}`, "success");
     try {
       await onSent();
     } catch {
       // The node already accepted the transfer. Never present a refresh error as a failed send.
-      onNotify("Transfer submitted. Refresh the wallet to see the updated balance.", "info");
+      onNotify(tr("Transfer submitted. Refresh the wallet to see the updated balance.", "Η μεταφορά υποβλήθηκε. Ανανέωσε το πορτοφόλι για να δεις το νέο υπόλοιπο."), "info");
     }
   };
 
   if (mode === "HUSD") {
     if (!active || networkMode !== "mainnet" || !address) return null;
-    if (watchOnly) return <div className="info-box">Watch-only wallets cannot send HUSD.</div>;
+    if (watchOnly) return <div className="info-box">{tr("Watch-only wallets cannot send HUSD.", "Τα πορτοφόλια μόνο για προβολή δεν μπορούν να στείλουν HUSD.")}</div>;
     return (
       <HusdSendForm
         address={address}
@@ -84,7 +86,7 @@ export default function NativeAssetSendPanel({
   }
 
   if (networkMode === "mainnet" && others.length === 0) {
-    return <div className="info-box">No other HIP-20 assets to send. Select HUSD to transfer asset #1027.</div>;
+    return <div className="info-box">{tr("No other HIP-20 assets to send. Select HUSD to transfer asset #1027.", "Δεν υπάρχουν άλλα στοιχεία HIP-20 προς αποστολή. Επίλεξε HUSD για μεταφορά του στοιχείου #1027.")}</div>;
   }
 
   return (

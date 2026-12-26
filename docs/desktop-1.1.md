@@ -17,7 +17,21 @@ Use the **HUSD** selection in Send or Receive on Hacash mainnet. For example, 12
 
 The wallet binds the serial, amount, fee and recipient to the reviewed L1 transaction. It retains existing authorization requirements, including configured security keys or biometrics. The node must report the canonical mainnet anchor and a height at or beyond 787940. If it implements the 1.4.1 asset endpoint, the decimal scale, ticker and serial must also match. Legacy nodes without the endpoint use mainnet plus serial. A missing asset list displays an unavailable balance. A different token with the same ticker is never selected by name.
 
-Submitted transfers remain pending until the configured node reports their hash in a block. Open History to refresh. This is a local outgoing log subject to the wallet's privacy settings. There is no incoming transaction index, peg guarantee, bridge, swap or HUSD Fast Pay integration.
+Submitted transfers remain pending until the configured node reports their hash in a block. Open History to refresh. HUSD transfers use L1 with fees in HAC. The application does not operate a bridge, quote a guaranteed exchange rate, swap assets or send HUSD via Fast Pay.
+
+## Transfers and portfolio
+
+Desktop and Android support mainnet HUSD and address QR codes. Select Send or Receive on a dashboard card to choose an asset. In History, manually scan incoming and outgoing transfers on the selected node. Each request reads up to 20 blocks and 48 transactions. Continue to load older pages, or enter a block height on desktop. The view requests block data and filters addresses locally. It checks the block hash, transaction position and continuation across pages. A node can report incomplete information. This view covers transfer actions the node exposes. It does not index mining rewards, contract events or channel traffic. The separate device log includes locally submitted transactions.
+
+The desktop portfolio shows sampled holdings valued at the latest quotes for 24 hours, 7 days or 30 days. HUSD is excluded. Historical prices are unavailable. The chart retains encrypted readings when an eligible wallet is unlocked with local history enabled. Clearing history also removes the readings. Vault rotation clears the local chart. Without retained data the chart uses the current session.
+
+## Local recovery copy
+
+In Security, enable an encrypted local backup using your wallet password. HPAY verifies the recovery plan before writing HPAY-recovery.json in the wallet data directory. It refreshes on the next password unlock after 24 hours. Check recovery validates the stored copy against the live address without applying the plan. A failed check means you should create a new verified backup. Keep a separate offline export in case of disk loss. Disabling local backups, rotating vault protection or resetting the profile removes the rolling copy. The copy excludes local history and the separate Agent Wallet.
+
+## Updates
+
+The desktop can check GitHub for new stable versions with an opt-in notice. Installation requires a separate confirmation and the existing verification policy. A testing build on the beta channel is a manual download only. Verify its SHA-256 checksum and use a separate Windows user profile without funds. The beta is unsigned and shares the normal application identifier.
 
 ## Reproducible source selection
 

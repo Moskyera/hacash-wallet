@@ -1,6 +1,8 @@
 mod authorization_service;
+pub mod chain_history;
 mod dapp_service;
 mod network_binding;
+pub mod portfolio;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -644,6 +646,9 @@ impl WalletService {
         settings.node_auto_start = current.node_auto_start;
         settings.validate_and_normalize()?;
         let node = NodeClient::new(settings.node_url.clone())?;
+        if !settings.privacy.store_tx_history {
+            portfolio::clear()?;
+        }
         settings.save()?;
         self.invalidate_network_binding();
         self.node = node;
@@ -661,6 +666,7 @@ impl WalletService {
     /// Wipe all local wallet data so a new wallet can be created on this device.
     pub fn reset_wallet(&mut self) -> WalletResult<()> {
         self.lock();
+        portfolio::clear()?;
         crate::vault::discard_wallet_migration(
             &self.vault_path,
             &crate::paths::quantum_keystore_path(),
@@ -671,6 +677,7 @@ impl WalletService {
             crate::paths::settings_path(),
             crate::paths::bills_path(),
             crate::paths::history_path(),
+            crate::paths::recovery_copy_path(),
             crate::paths::messenger_path(),
             crate::paths::quantum_keystore_path(),
             crate::paths::biometric_unlock_path(),
@@ -1133,6 +1140,16 @@ impl WalletService {
         let replacement_settings_bytes = serde_json::to_vec(&replacement_settings)
             .map_err(|error| WalletError::Vault(error.to_string()))?;
 
+        // Expire derived local history and old-policy recovery material before
+        // vault rotation. No retired password may recover a local snapshot.
+        portfolio::clear()?;
+        let recovery = crate::paths::recovery_copy_path();
+        if recovery
+            .try_exists()
+            .map_err(|e| WalletError::Vault(e.to_string()))?
+        {
+            std::fs::remove_file(recovery).map_err(|e| WalletError::Vault(e.to_string()))?;
+        }
         let commit_result = crate::vault::commit_wallet_migration(
             &self.vault_path,
             &replacement_vault,
@@ -1623,7 +1640,7 @@ impl WalletService {
             }
         }
         let hacd_count = snapshot.hacd_names.len();
-        Ok(AssetSummary {
+        let summary = AssetSummary {
             hac_mei: snapshot.hac_mei,
             hacd_count,
             hacd_names: snapshot.hacd_names.into_iter().take(8).collect(),
@@ -1631,7 +1648,9 @@ impl WalletService {
             btc_channel_satoshi,
             native_assets: snapshot.native_assets,
             native_assets_available: snapshot.native_assets_available,
-        })
+        };
+        self.record_portfolio(&summary);
+        Ok(summary)
     }
 
     pub async fn list_owned_diamonds(&mut self) -> WalletResult<Vec<String>> {
@@ -2340,11 +2359,15 @@ impl WalletService {
     }
 
     pub fn clear_tx_history(&mut self) -> WalletResult<()> {
+        portfolio::clear()?;
         self.history = TxHistory::default();
         self.history.save()
     }
 
     pub fn update_privacy_settings(&mut self, privacy: PrivacySettings) -> WalletResult<()> {
+        if !privacy.store_tx_history {
+            portfolio::clear()?;
+        }
         self.settings.privacy = privacy;
         self.settings.save()
     }

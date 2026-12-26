@@ -1,3 +1,5 @@
+import { useState } from "react";
+import type { OpenAsset, WalletAsset } from "./types";
 import { useLocale } from "@hacash/wallet-ui";
 import AirgapScreen from "../AirgapScreen";
 import { AssetSummary, HubDiscoveryEntry, TxRecord, WalletSettings, WalletStatus } from "../api";
@@ -31,6 +33,7 @@ export type DesktopData = {
   settings: WalletSettings | null;
   assets: AssetSummary | null;
   assetTrends: AssetTrendHistory;
+  portfolio?: import("../portfolio").PortfolioSeries;
   fastPayDetail: FastPayStatus | null;
   channelInfo: ChannelInfo | null;
   hubHealth: HubHealth | null | undefined;
@@ -235,6 +238,17 @@ export default function DesktopRouter({ screen, data, actions }: Props) {
     onConfirmSend,
   } = actions;
 
+  const [selected, setSelected] = useState<WalletAsset>("HAC");
+  const openAsset: OpenAsset = (destination, asset) => {
+    if (busy || (asset === "HUSD" && status?.network_mode !== "mainnet")) return;
+    if (destination === "send" && (status?.watch_only || status?.hardware_signing_mode === "airgap_only")) return;
+    clearMessages();
+    clearPreview();
+    setSendQrScanOpen(false);
+    setSelected(asset);
+    setScreen(destination);
+  };
+
   const coldBlockedScreen =
     status?.hardware_signing_mode === "airgap_only" &&
     (["send", "fastpay", "hacd", "quantum", "settings", "fullnode", "advanced"] as Screen[]).includes(
@@ -280,6 +294,10 @@ export default function DesktopRouter({ screen, data, actions }: Props) {
     case "home":
       return (
         <HomeScreen
+          portfolio={data.portfolio}
+          busy={busy}
+          onToggleBalances={() => onSavePrivacy({ ...privacy, hide_balances: !hideBalances })}
+          onAsset={openAsset}
           status={status}
           assets={assets}
           assetTrends={assetTrends}
@@ -298,6 +316,7 @@ export default function DesktopRouter({ screen, data, actions }: Props) {
     case "workspace":
       return (
         <DualWorkspaceScreen
+          onAsset={openAsset}
           status={status}
           assets={assets}
           assetTrends={assetTrends}
@@ -338,6 +357,8 @@ export default function DesktopRouter({ screen, data, actions }: Props) {
     case "send":
       return (
         <SendScreen
+          initialAsset={selected}
+          onAssetConsumed={() => setSelected("HAC")}
           active={sendActive}
           status={status}
           assets={assets}
@@ -377,6 +398,8 @@ export default function DesktopRouter({ screen, data, actions }: Props) {
     case "receive":
       return (
         <ReceiveScreen
+          initialAsset={selected}
+          onAssetConsumed={() => setSelected("HAC")}
           networkMode={status?.network_mode}
           address={status?.address}
           ownedHacdNames={assets?.hacd_names ?? undefined}
@@ -410,6 +433,7 @@ export default function DesktopRouter({ screen, data, actions }: Props) {
     case "history":
       return (
         <HistoryScreen
+          key={JSON.stringify([status?.address, status?.node_url, status?.network_mode])}
           networkMode={status?.network_mode}
           txHistory={txHistory}
           hideAddresses={hideAddresses}

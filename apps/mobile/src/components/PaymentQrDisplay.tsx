@@ -7,6 +7,7 @@ type Props = {
   amountMei?: number;
   caption?: string;
   hideAddress?: boolean;
+  addressOnly?: boolean;
 };
 
 export default function PaymentQrDisplay({
@@ -14,6 +15,7 @@ export default function PaymentQrDisplay({
   amountMei,
   caption,
   hideAddress = false,
+  addressOnly = false,
 }: Props) {
   const [dataUrl, setDataUrl] = useState<string | null>(null);
 
@@ -23,7 +25,7 @@ export default function PaymentQrDisplay({
       return;
     }
     let cancelled = false;
-    const uri = encodePaymentUri(address, amountMei);
+    const uri = addressOnly ? address : encodePaymentUri(address, amountMei);
     QRCode.toDataURL(uri, { errorCorrectionLevel: "M", margin: 1, width: 260 })
       .then((url) => {
         if (!cancelled) setDataUrl(url);
@@ -34,7 +36,7 @@ export default function PaymentQrDisplay({
     return () => {
       cancelled = true;
     };
-  }, [address, amountMei, hideAddress]);
+  }, [address, amountMei, hideAddress, addressOnly]);
 
   if (hideAddress) {
     return <p className="muted">Show addresses in Privacy to display the receive QR code.</p>;

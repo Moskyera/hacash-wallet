@@ -21,7 +21,7 @@ fn client_data_b64(challenge: &str, typ: &str) -> String {
 
 fn valid_stored_credential() -> String {
     let signing_key = SigningKey::from_bytes((&[9u8; 32]).into()).unwrap();
-    let point = signing_key.verifying_key().to_encoded_point(false);
+    let point = signing_key.verifying_key().to_sec1_point(false);
     let cose = CoseKeyBuilder::new_ec2_pub_key(
         iana::EllipticCurve::P_256,
         point.x().unwrap().to_vec(),

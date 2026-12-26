@@ -10,6 +10,8 @@
  * really returns and reads the markup.
  */
 import { describe, expect, it, vi } from "vitest";
+import { DesktopCopyProvider } from "./desktopCopy";
+import { LocaleProvider } from "./locale";
 import type { NodeSupervisorReport } from "./api";
 import { click, mountComponent, settle } from "./domHarness";
 import { canAdoptNode, formatStorage, walletNodeLabel } from "./nodeSupervisor";
@@ -92,12 +94,28 @@ async function monitor(current: () => NodeSupervisorReport, active = "http://nod
     status: { node_url: active, network_mode: "mainnet" },
     settings: { node_fallback_urls: ["https://backup.example"], auto_node_failover: false },
   } as unknown as Parameters<typeof FullNodeScreen>[0];
-  const mounted = mountComponent(<FullNodeScreen {...props} />);
+  const mounted = mountComponent(<LocaleProvider><DesktopCopyProvider><FullNodeScreen {...props} /></DesktopCopyProvider></LocaleProvider>);
   await settle();
   return { ...mounted, onSave, onError, invoke };
 }
 
 describe("Full Node Wallet route and process controls", () => {
+  it("translates sync and action labels in Greek without concealing the wrong-chain warning", async () => {
+    localStorage.setItem("hacash-wallet-locale", "el");
+    const view = await monitor(() => ({ ...READY, anchor: "wrong", state: "failed" }));
+    try {
+      expect(view.text()).toContain("Σύνδεση πορτοφολιού");
+      expect(view.text()).toContain("Λάθος δίκτυο");
+      expect(view.text()).toContain("Η αλυσίδα διαφέρει από το κύριο δίκτυο Hacash");
+      expect(view.button("Σύνδεση στον κόμβο μου")?.disabled).toBe(true);
+      expect(view.container.querySelector('[role="progressbar"]')).toBeNull();
+      expect(view.button("Διακοπή κόμβου")).toBeTruthy();
+    } finally {
+      view.unmount();
+      localStorage.removeItem("hacash-wallet-locale");
+    }
+  });
+
   it("uses the API selected in the wallet independently of a running local node", async () => {
     const view = await monitor(() => READY);
     expect(view.text()).toContain("Light Wallet");

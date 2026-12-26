@@ -827,6 +827,8 @@ export const api = {
   lock: () => invoke<void>("wallet_lock"),
   balance: () => invoke<number>("wallet_balance"),
   assetSummary: () => invoke<AssetSummary>("wallet_asset_summary"),
+  portfolioSamples: () =>
+    invoke<import("./portfolio").PortfolioSample[]>("wallet_portfolio_samples"),
   getSettings: () => invoke<WalletSettings>("wallet_get_settings"),
   updateSettings: (settings: WalletSettings) =>
     invoke<void>("wallet_update_settings", { settings }),

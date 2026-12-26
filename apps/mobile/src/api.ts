@@ -353,7 +353,31 @@ export type SendResult = {
 
 export type TxStatus = "confirmed" | "pending" | "failed";
 
+export type ChainHistoryCursor = {
+  height: number;
+  position: number;
+  anchor: string | null;
+};
+
+export type ChainHistoryPage = {
+  upper: number;
+  lower: number;
+  next: ChainHistoryCursor | null;
+  transfers: Array<{
+    height: number;
+    time: number;
+    tx: string;
+    flow: "sent" | "received" | "self";
+    peer: string;
+    quantity: string;
+    asset: string;
+  }>;
+};
+
 export type TxRecord = {
+  asset_serial?: string | null;
+  asset_amount?: string | null;
+  network_mode?: "mainnet" | "testnet" | null;
   tx_hash: string;
   rail: string;
   from: string;
@@ -677,6 +701,8 @@ export const api = {
   updatePrivacy: (privacy: PrivacySettings) =>
     invoke<void>("wallet_update_privacy_settings", { privacy }),
   txHistory: () => invoke<TxRecord[]>("wallet_tx_history"),
+  chainHistory: (cursor: ChainHistoryCursor | null) =>
+    invoke<ChainHistoryPage>("wallet_chain_history", { cursor }),
   clearHistory: () => invoke<void>("wallet_clear_tx_history"),
   fastPayStatus: () => invoke<FastPayStatus>("wallet_fast_pay_status"),
   fastPayInbox: () => invoke<FastPayInboxItem[]>("wallet_fast_pay_inbox"),

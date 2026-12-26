@@ -11,7 +11,6 @@ use hpay_companion_protocol::{
 };
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
-use rand::rngs::OsRng;
 
 struct TestDeviceIdentity {
     identity: PlatformDeviceIdentity,
@@ -20,13 +19,13 @@ struct TestDeviceIdentity {
 
 impl TestDeviceIdentity {
     fn generate(role: DeviceRole) -> Self {
-        let signing_key = SigningKey::random(&mut OsRng);
+        let signing_key = <SigningKey as p256::elliptic_curve::Generate>::generate();
         let identity = PlatformDeviceIdentity::new(
             DeviceId::random(role),
             role,
             signing_key
                 .verifying_key()
-                .to_encoded_point(true)
+                .to_sec1_point(true)
                 .as_bytes()
                 .to_vec(),
         )

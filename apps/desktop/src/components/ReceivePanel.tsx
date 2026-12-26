@@ -17,7 +17,11 @@ import {
   saveWalletHacdName,
 } from "../utils/receivePrefs";
 
+import type { WalletAsset } from "../screens/types";
+import { useDesktopText } from "../desktopCopy";
+
 type Props = {
+  initialAsset?: WalletAsset;
   address?: string | null;
   networkMode?: WalletStatus["network_mode"];
   ownedHacdNames?: string[];
@@ -31,6 +35,7 @@ type Props = {
 };
 
 export default function ReceivePanel({
+  initialAsset = "HAC",
   address,
   networkMode,
   ownedHacdNames = [],
@@ -42,7 +47,10 @@ export default function ReceivePanel({
   onCopyAddress,
   onNotify,
 }: Props) {
-  const [asset, setAsset] = useState<PaymentAsset | "HUSD">("HAC");
+  const tr = useDesktopText();
+  const [asset, setAsset] = useState<PaymentAsset | "HUSD">(
+    initialAsset === "HUSD" && networkMode !== "mainnet" ? "HAC" : initialAsset,
+  );
   const [hacdName, setHacdName] = useState(() => {
     const saved = loadWalletHacdName();
     return saved || ownedHacdNames[0] || "";
@@ -269,9 +277,10 @@ export default function ReceivePanel({
       {asset === "HUSD" && networkMode === "mainnet" && (
         <div className="send-section husd-receive">
           <HusdIdentity />
-          <p>Ask the sender to select HUSD #{HUSD_SERIAL} on Hacash mainnet before scanning.</p>
+          <p>{tr(`Ask the sender to select HUSD #${HUSD_SERIAL} on Hacash mainnet before scanning.`,
+            `Ζήτησε από τον αποστολέα να επιλέξει HUSD #${HUSD_SERIAL} στο κύριο δίκτυο Hacash πριν από τη σάρωση.`)}</p>
           <p className="muted small-note">
-            This QR contains only your Hacash address. Transfers from other networks require a bridge.
+            {tr("This QR contains only your Hacash address. Transfers from other networks require a bridge.", "Ο κωδικός QR περιέχει μόνο τη διεύθυνση Hacash. Για μεταφορές από άλλα δίκτυα απαιτείται γέφυρα.")}
           </p>
           {address && (
             <PaymentQrDisplay
@@ -279,7 +288,7 @@ export default function ReceivePanel({
               address={address}
               addressOnly
               hideAddress={hideAddresses}
-              caption="Hacash mainnet address"
+              caption={tr("Hacash mainnet address", "Διεύθυνση κύριου δικτύου Hacash")}
             />
           )}
           <div className="address-box">
@@ -287,7 +296,7 @@ export default function ReceivePanel({
           </div>
           {address && !hideAddresses && (
             <button type="button" className="primary" disabled={busy} onClick={onCopyAddress}>
-              Copy Hacash address
+              {tr("Copy Hacash address", "Αντιγραφή διεύθυνσης Hacash")}
             </button>
           )}
         </div>
@@ -313,7 +322,7 @@ export default function ReceivePanel({
           </div>
           {address && !hideAddresses && (
             <button type="button" className="primary" disabled={busy} onClick={onCopyAddress}>
-              Copy Hacash address
+              {tr("Copy Hacash address", "Αντιγραφή διεύθυνσης Hacash")}
             </button>
           )}
         </div>

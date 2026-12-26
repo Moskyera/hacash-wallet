@@ -1,6 +1,8 @@
 import { api } from "../../api";
+import ChainHistory from "../../components/ChainHistory";
+import { txStatusLabel, useMobileText } from "../../mobileText";
 import TxStatusMark from "../../components/TxStatusMark";
-import { formatHacMei } from "../../privacy";
+import { formatTxAmount } from "../../husd";
 import { openTxInExplorer } from "../../txHistory";
 import { canOpenTxInExplorer } from "../../explorer";
 import AirgapScreen from "../../components/AirgapScreen";
@@ -30,6 +32,7 @@ type Props = {
 
 export default function MoreRouter({ page, data, actions }: Props) {
   const { t } = useLocale();
+  const tr = useMobileText();
   const {
     history,
     bills,
@@ -173,23 +176,26 @@ export default function MoreRouter({ page, data, actions }: Props) {
       <button type="button" className="ghost small" onClick={onBack}>
         ← {t("more.back")}
       </button>
+      {page === "history" && <ChainHistory status={status} privacy={privacy} busy={busy} />}
       {page === "history" && (
         <div className="card">
-          <h2>Transactions</h2>
+          <h2>{tr("Transactions on this device", "Συναλλαγές στη συσκευή")}</h2>
           {history.length === 0 ? (
-            <p className="muted">No transactions yet.</p>
+            <p className="muted">{tr("No local transactions yet.", "Δεν υπάρχουν τοπικές συναλλαγές.")}</p>
           ) : (
             history.map((row) => {
-              const showExplorer = canOpenTxInExplorer(row.rail, row.tx_hash);
+              const showExplorer = !privacy.hide_addresses && status?.network_mode === "mainnet" && row.network_mode !== "testnet"
+                && canOpenTxInExplorer(row.rail, row.tx_hash);
               return (
                 <div key={`${row.tx_hash}-${row.timestamp}`} className="list-item list-item-row">
                   <TxStatusMark status={row.status} />
                   <div className="list-item-body">
                     <div>
-                      <span className="badge badge-rail">{row.rail}</span> {formatHacMei(row.amount_mei)} HAC
+                      <span className="badge badge-rail">{row.rail}</span>{" "}
+                      {formatTxAmount(row, privacy.hide_balances, status?.network_mode)}
                     </div>
-                    <div className="muted">{row.summary}</div>
-                    <div className="muted">{row.timestamp}</div>
+                    {!privacy.hide_balances && !privacy.hide_addresses && <div className="muted">{row.summary}</div>}
+                    <div className="muted">{txStatusLabel(row.status ?? "confirmed", tr)} · {row.timestamp}</div>
                   </div>
                   {showExplorer ? (
                     <button
@@ -206,7 +212,7 @@ export default function MoreRouter({ page, data, actions }: Props) {
           )}
           {history.length > 0 && (
             <button type="button" disabled={busy} onClick={() => void onClearHistory()}>
-              Clear history
+              {tr("Clear local history", "Εκκαθάριση τοπικού ιστορικού")}
             </button>
           )}
         </div>

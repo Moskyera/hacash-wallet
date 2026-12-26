@@ -142,6 +142,88 @@ fn release_urls_are_pinned_to_exact_tag_and_filename() {
 }
 
 #[test]
+fn stable_updater_excludes_betas_and_drafts_before_selecting_a_version() {
+    let release = |tag: &str, prerelease, draft| GhRelease {
+        tag_name: tag.into(),
+        name: None,
+        body: None,
+        draft,
+        prerelease,
+        assets: vec![],
+    };
+    let mut excluded = vec![
+        release("v3.0.0-desktop", true, false),
+        release("v2.2.0-desktop", false, true),
+        release("v2.1.0-beta.1-desktop", false, false),
+        release("v2.1.0-desktop-beta.1", false, false),
+        release("v2.0.0-mobile", false, false),
+    ];
+    assert!(latest_stable_release(excluded.clone(), UpdateChannel::Desktop).is_none());
+    excluded.push(release("v1.1.3-desktop", false, false));
+    excluded.push(release("v1.0.0-desktop", false, false));
+    assert_eq!(
+        latest_stable_release(excluded, UpdateChannel::Desktop)
+            .unwrap()
+            .1,
+        (1, 1, 3)
+    );
+    assert!(
+        serde_json::from_str::<GhRelease>(
+            r#"{"tag_name":"v3.0.0-desktop","draft":false,"assets":[]}"#
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn nsis_updates_keep_the_installed_light_or_full_edition() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    assert_eq!(windows_edition(dir), WindowsEdition::Legacy);
+    std::fs::write(dir.join("uninstall.exe"), []).unwrap();
+    let mut target = UpdateTarget::from_parts("windows", "x86_64");
+    target.edition = windows_edition(dir);
+    assert_eq!(target.edition, WindowsEdition::Light);
+    let tag = "v1.1.1-desktop";
+    let light = "hacash-wallet-desktop-v1.1.1-x64-setup.exe";
+    let full = "hacash-wallet-desktop-v1.1.1-x64-full-setup.exe";
+    let mut release = GhRelease {
+        tag_name: tag.into(),
+        name: None,
+        body: None,
+        draft: false,
+        prerelease: false,
+        assets: [
+            light,
+            full,
+            "hacash-wallet-desktop-v1.1.1-x64.msi",
+            "hacash-wallet-desktop-v1.1.2-x64-full-setup.exe",
+            "hacash-wallet-desktop-v1.1.1-arm64-full-setup.exe",
+        ]
+        .iter()
+        .map(|name| release_asset(tag, name, Some(format!("sha256:{}", "a".repeat(64)))))
+        .collect(),
+    };
+    let assets = eligible_assets(&release, &target, (1, 1, 1));
+    assert_eq!(assets.len(), 1);
+    assert_eq!(assets[0].asset.name, light);
+    std::fs::create_dir(dir.join("hacash")).unwrap();
+    std::fs::write(dir.join("hacash/fullnode.exe"), []).unwrap();
+    target.edition = windows_edition(dir);
+    assert_eq!(target.edition, WindowsEdition::Full);
+    let assets = eligible_assets(&release, &target, (1, 1, 1));
+    assert_eq!(assets.len(), 1);
+    assert_eq!(assets[0].asset.name, full);
+    release.assets.push(release.assets[1].clone());
+    assert!(eligible_assets(&release, &target, (1, 1, 1)).is_empty());
+    release.assets.pop();
+    release.assets[1].digest = Some("sha256:broken".into());
+    assert!(eligible_assets(&release, &target, (1, 1, 1)).is_empty());
+    release.assets.remove(1);
+    assert!(eligible_assets(&release, &target, (1, 1, 1)).is_empty());
+}
+
+#[test]
 fn eligible_assets_require_exact_version_architecture_and_preference() {
     let tag = "v0.1.55-desktop";
     let release = GhRelease {

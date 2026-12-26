@@ -22,7 +22,7 @@ jobs:
   build-windows:
     name: Build unsigned Windows x64 artifacts
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 120
     outputs:
       release-version: ${{ steps.release-version.outputs.version }}
     env:
@@ -88,9 +88,25 @@ jobs:
           npm install --global yarn@${{ env.YARN_VERSION }}
           yarn install --frozen-lockfile --non-interactive
 
-      - name: Build unsigned Windows x64 NSIS and MSI
-        working-directory: apps/desktop
-        run: node node_modules/@tauri-apps/cli/tauri.js build --ci --bundles nsis,msi -- --locked --features agent-wallet-bounded-mainnet-pilot
+      - name: Fetch the pinned official Hacash node for the Full installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $revision = (Get-Content .github/official-fullnode-revision -Raw).Trim()
+          if ($revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid official node revision.' }
+          git init ../fullnode
+          if ($LASTEXITCODE) { throw 'Cannot initialize official node checkout.' }
+          git -C ../fullnode fetch --no-tags --depth=1 https://github.com/hacash/fullnode.git $revision
+          if ($LASTEXITCODE) { throw 'Cannot fetch the pinned official node.' }
+          git -C ../fullnode -c core.autocrlf=false checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE) { throw 'Cannot check out the pinned official node.' }
+
+      - name: Check release filenames, formats and checksum generation
+        run: node --test scripts/release-artifacts.test.mjs
+
+      - name: Build and verify Windows Light and Full with the pinned node
+        shell: pwsh
+        run: ./scripts/package-hpay-windows.ps1 -ReleasePipeline
 
       - name: Stage and validate exact unsigned Windows artifacts
         run: node scripts/release-artifacts.mjs stage-desktop windows dist-release
@@ -100,8 +116,8 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $artifacts = @(Get-ChildItem -LiteralPath dist-release -File | Where-Object { $_.Extension -in ".exe", ".msi" })
-          if ($artifacts.Count -ne 3) {
-            throw "Expected exactly three unsigned Windows artifacts, found $($artifacts.Count)"
+          if ($artifacts.Count -ne 4) {
+            throw "Expected exactly four unsigned Windows artifacts, found $($artifacts.Count)"
           }
           foreach ($artifact in $artifacts) {
             $signature = Get-AuthenticodeSignature -LiteralPath $artifact.FullName
@@ -163,7 +179,8 @@ jobs:
           $expectedNames = @(
             "hacash-wallet-desktop-v$($env:RELEASE_VERSION)-x64-setup.exe",
             "hacash-wallet-desktop-v$($env:RELEASE_VERSION)-x64.msi",
-            "hacash-wallet-desktop-v$($env:RELEASE_VERSION)-x64-portable.exe"
+            "hacash-wallet-desktop-v$($env:RELEASE_VERSION)-x64-portable.exe",
+            "hacash-wallet-desktop-v$($env:RELEASE_VERSION)-x64-full-setup.exe"
           )
           $actualNames = @(Get-ChildItem -LiteralPath dist-release -File | ForEach-Object Name | Sort-Object)
           $actualList = [string]::Join([Environment]::NewLine, $actualNames)
@@ -198,6 +215,7 @@ jobs:
           Assert-Pe (Join-Path dist-release $expectedNames[0]) $false
           Assert-Msi (Join-Path dist-release $expectedNames[1])
           Assert-Pe (Join-Path dist-release $expectedNames[2]) $true
+          Assert-Pe (Join-Path dist-release $expectedNames[3]) $false
           foreach ($name in $expectedNames) {
             $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path dist-release $name)
             if ($signature.Status -ne "NotSigned" -or $null -ne $signature.SignerCertificate) {
@@ -444,7 +462,8 @@ jobs:
             The wallet charges no HPAY fee; you pay only the network fee.
 
             Windows x64:
-            - Authenticode-signed NSIS setup executable
+            - Authenticode-signed Light installer (x64-setup.exe) for a remote or existing local node
+            - Authenticode-signed Full installer (x64-full-setup.exe) with the pinned Hacash full node
             - Authenticode-signed MSI installer
             - Authenticode-signed portable executable
 
@@ -487,7 +506,8 @@ jobs:
             > The wallet does not automatically install this unsigned update.
 
             Windows x64:
-            - Unsigned NSIS setup executable
+            - Unsigned Light installer (x64-setup.exe) for a remote or existing local node
+            - Unsigned Full installer (x64-full-setup.exe) with the pinned Hacash full node
             - Unsigned MSI installer
             - Unsigned portable executable
 

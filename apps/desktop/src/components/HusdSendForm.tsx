@@ -1,3 +1,4 @@
+import { useDesktopText } from "../desktopCopy";
 import { useState } from "react";
 import { api, type NativeAssetSendPreview } from "../api";
 import { formatInvokeError } from "../formatInvokeError";
@@ -21,6 +22,7 @@ type Props = {
 export default function HusdSendForm({
   address, balance, busy, blocked, setBusy, hideBalances, hideAddresses, onConfirm, onError,
 }: Props) {
+  const tr = useDesktopText();
   const [amount, setAmount] = useState("");
   const [recipient, setRecipient] = useState("");
   const [scanOpen, setScanOpen] = useState(false);
@@ -35,8 +37,11 @@ export default function HusdSendForm({
   function report(error: unknown) {
     const message = formatInvokeError(error);
     // Core balance errors also contain the raw atomic balance.
-    if (message.includes("Insufficient HIP-20")) onError("Insufficient HUSD. Refresh the wallet balance.");
-    else if (message.includes("Insufficient HAC")) onError("Insufficient HAC for the network fee.");
+    if (message.includes("Insufficient HIP-20")) onError(tr("Insufficient HUSD. Refresh the wallet balance.", "Ανεπαρκές υπόλοιπο HUSD. Ανανέωσε το υπόλοιπο του πορτοφολιού."));
+    else if (message.includes("Insufficient HAC")) onError(tr("Insufficient HAC for the network fee.", "Δεν υπάρχουν αρκετά HAC για το τέλος δικτύου."));
+    else if (message.includes("HUSD metadata unavailable")) onError(tr(message, "Τα μεταδεδομένα του HUSD λείπουν ή δεν αντιστοιχούν στο στοιχείο #1027 του κύριου δικτύου."));
+    else if (message.includes("HUSD requires the Hacash mainnet block-one anchor")) onError(tr(message, "Για το HUSD απαιτείται επαλήθευση του πρώτου μπλοκ του κύριου δικτύου Hacash."));
+    else if (message.includes("Node has not reached HUSD issuance")) onError(tr(message, "Ο κόμβος δεν έχει φτάσει ακόμη στο μπλοκ έκδοσης του HUSD (787940)."));
     else onError(message);
   }
 
@@ -46,7 +51,7 @@ export default function HusdSendForm({
     try {
       const next = await api.previewSendNativeAsset(to, HUSD_SERIAL, units);
       if (next.from !== address || next.to !== to || next.serial !== HUSD_SERIAL || next.amount !== units) {
-        throw new Error("The preview differs from this HUSD payment. Refresh your wallet and try again.");
+        throw new Error(tr("The preview differs from this HUSD payment. Refresh your wallet and try again.", "Η προεπισκόπηση διαφέρει από την πληρωμή HUSD. Ανανέωσε το πορτοφόλι και δοκίμασε ξανά."));
       }
       setPreview(next);
     } catch (error) {
@@ -74,8 +79,8 @@ export default function HusdSendForm({
   return (
     <div className="send-asset-panel husd-send">
       <HusdIdentity />
-      <p className="muted small-note">Hacash mainnet only. Keep HAC for fees and set up Windows Hello or a security key before sending.</p>
-      <label htmlFor="husd-amount">Amount in HUSD</label>
+      <p className="muted small-note">{tr("Hacash mainnet only. Keep HAC for fees and set up Windows Hello or a security key before sending.", "Μόνο στο κύριο δίκτυο Hacash. Κράτησε HAC για τα τέλη και ρύθμισε το Windows Hello ή ένα κλειδί ασφαλείας πριν από την αποστολή.")}</p>
+      <label htmlFor="husd-amount">{tr("Amount in HUSD", "Ποσό σε HUSD")}</label>
       <input
         id="husd-amount" className="husd-amount" inputMode="decimal" autoComplete="off"
         value={amount} disabled={busy} placeholder="12.50" aria-describedby="husd-amount-help"
@@ -86,23 +91,23 @@ export default function HusdSendForm({
         }}
       />
       <p id="husd-amount-help" className="muted small-note">
-        Use a dot or comma for decimals, up to 6 places. Omit thousands separators.
+        {tr("Use a dot or comma for decimals, up to 6 places. Omit thousands separators.", "Χρησιμοποίησε τελεία ή κόμμα για έως 6 δεκαδικά ψηφία, χωρίς διαχωριστικά χιλιάδων.")}
       </p>
-      {invalid && <p className="alert" role="alert">Enter a positive HUSD amount, such as 12.50 or 0,000001.</p>}
+      {invalid && <p className="alert" role="alert">{tr("Enter a positive HUSD amount, such as 12.50 or 0,000001.", "Συμπλήρωσε θετικό ποσό HUSD, π.χ. 12,50 ή 0,000001.")}</p>}
       {!hideBalances && (
         <p className="muted small-note">
-          Available · {available} HUSD{" "}
+          {tr("Available ·", "Διαθέσιμο ·")} {available} HUSD{" "}
           {balance && balance !== "0" && (
             <button type="button" className="linkish" disabled={busy} onClick={() => {
               setAmount(available);
               setPreview(null);
-            }}>Use max</button>
+            }}>{tr("Use max", "Όλο το ποσό")}</button>
           )}
         </p>
       )}
-      {balance === null && <p className="warn-box">HUSD balance unavailable. Refresh before sending.</p>}
-      {tooMuch && <p role="alert" className="alert">Insufficient HUSD.</p>}
-      <label htmlFor="husd-recipient">Recipient Hacash address</label>
+      {balance === null && <p className="warn-box">{tr("HUSD balance unavailable. Refresh before sending.", "Το υπόλοιπο HUSD δεν είναι διαθέσιμο. Κάνε ανανέωση πριν στείλεις.")}</p>}
+      {tooMuch && <p role="alert" className="alert">{tr("Insufficient HUSD.", "Ανεπαρκές υπόλοιπο HUSD.")}</p>}
+      <label htmlFor="husd-recipient">{tr("Recipient Hacash address", "Διεύθυνση Hacash παραλήπτη")}</label>
       <input
         id="husd-recipient" value={recipient} placeholder="1ABC…" autoCapitalize="none"
         autoComplete="off" autoCorrect="off" spellCheck={false} disabled={busy}
@@ -116,7 +121,7 @@ export default function HusdSendForm({
           setScanOpen(!scanOpen);
           setPreview(null);
         }}>
-        {scanOpen ? "Close scanner" : "Scan address QR"}
+        {scanOpen ? tr("Close scanner", "Κλείσιμο σαρωτή") : tr("Scan address QR", "Σάρωση QR διεύθυνσης")}
       </button>
       {scanOpen && (
         <PaymentQrScanner
@@ -132,20 +137,20 @@ export default function HusdSendForm({
       )}
       {!preview ? (
         <button type="button" className="primary" disabled={!canSend} onClick={() => void review()}>
-          Preview HUSD transfer
+          {tr("Preview HUSD transfer", "Προεπισκόπηση μεταφοράς HUSD")}
         </button>
       ) : (
         <div className="preview-card">
-          <h3>Review HUSD transfer</h3>
-          <p>Recipient receives <strong>{formatHusdAmount(preview.amount)} HUSD</strong> · #{HUSD_SERIAL}</p>
-          <p>To <code>{maskAddress(preview.to, hideAddresses)}</code></p>
-          <p>From <code>{maskAddress(preview.from, hideAddresses)}</code></p>
-          <p>Network fee <strong>{preview.fee_wire} HAC</strong></p>
+          <h3>{tr("Review HUSD transfer", "Έλεγχος μεταφοράς HUSD")}</h3>
+          <p>{tr("Recipient receives", "Ο παραλήπτης θα λάβει")} <strong>{formatHusdAmount(preview.amount)} HUSD</strong> · #{HUSD_SERIAL}</p>
+          <p>{tr("To", "Προς")} <code>{maskAddress(preview.to, hideAddresses)}</code></p>
+          <p>{tr("From", "Από")} <code>{maskAddress(preview.from, hideAddresses)}</code></p>
+          <p>{tr("Network fee", "Τέλος δικτύου")} <strong>{preview.fee_wire} HAC</strong></p>
           {preview.hip23.warnings.map((message) => <p key={message} className="warn-box">{message}</p>)}
           {preview.hip23.errors.map((message) => <p key={message} role="alert" className="alert">{message}</p>)}
           <button type="button" className="primary" disabled={!canSend || !preview.hip23.ok}
             onClick={() => void submit()}>
-            {busy ? "Sending…" : "Confirm and send HUSD"}
+            {busy ? tr("Sending…", "Αποστολή…") : tr("Confirm and send HUSD", "Επιβεβαίωση και αποστολή HUSD")}
           </button>
         </div>
       )}

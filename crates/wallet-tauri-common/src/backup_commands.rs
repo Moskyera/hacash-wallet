@@ -3,6 +3,28 @@ use zeroize::Zeroizing;
 
 mod bundle;
 
+pub(crate) fn refresh_recovery(svc: &mut hacash_wallet_core::WalletService, pass: &str) {
+    if bundle::recovery_time().is_ok_and(|t| t.is_some())
+        && bundle::recovery_action(svc, pass, "refresh").is_err()
+    {
+        tracing::warn!("The local recovery copy could not be refreshed. Check it in Security.");
+    }
+}
+
+#[tauri::command]
+pub async fn wallet_recovery_copy(
+    action: String,
+    passphrase: String,
+    state: State<'_, AppState>,
+) -> Result<Option<u64>, String> {
+    let pass = Zeroizing::new(passphrase);
+    if action == "refresh" {
+        return Err("Use save to create a recovery copy".into());
+    }
+    let mut svc = state.inner.lock().await;
+    bundle::recovery_action(&mut svc, &pass, &action).map_err(|e| e.to_string())
+}
+
 use crate::state::AppState;
 
 #[tauri::command]

@@ -1,3 +1,4 @@
+import { useDesktopText } from "../desktopCopy";
 import {
   isValidHacashAddress,
   MIN_NEW_WALLET_PASSPHRASE_LENGTH,
@@ -35,6 +36,7 @@ export default function WelcomeScreen({
   onImportBackup,
   onWatchOnly,
 }: Props) {
+  const tr = useDesktopText();
   const [welcomeTab, setWelcomeTab] = useState<WelcomeTab>("create");
   const [fullNode, setFullNode] = useState(false);
   const [passphrase, setPassphrase] = useState("");
@@ -72,30 +74,30 @@ export default function WelcomeScreen({
       <div className="auth-welcome">
         <div className="auth-hero">
           <WalletLogo size="lg" />
-          <h1>Welcome to HPAY Wallet</h1>
+          <h1>{tr("Welcome to HPAY Wallet", "Καλώς ήρθες στο HPAY Wallet")}</h1>
           <p className="muted">
-            Encrypted keys on device. Fast Pay when available, otherwise on-chain.
+            {tr("Encrypted keys on device. Fast Pay when available, otherwise on-chain.", "Τα κλειδιά κρυπτογραφούνται στη συσκευή. Πληρωμές με Fast Pay όπου είναι διαθέσιμο ή απευθείας στην αλυσίδα.")}
           </p>
         </div>
 
         {onSetupNode && (
           <div className="node-onboarding">
-            <div className="display-toggle" role="group" aria-label="Connection setup">
+            <div className="display-toggle" role="group" aria-label={tr("Connection setup", "Ρύθμιση σύνδεσης")}>
               <button type="button" disabled={busy} aria-pressed={!fullNode}
                 className={!fullNode ? "selected" : ""}
                 onClick={() => { setFullNode(false); onSetupNode(false); }}>
-                Light Wallet
+                {tr("Light Wallet", "Ελαφρύ πορτοφόλι")}
               </button>
               <button type="button" disabled={busy} aria-pressed={fullNode}
                 className={fullNode ? "selected" : ""}
                 onClick={() => { setFullNode(true); onSetupNode(true); }}>
-                Set up Full Node
+                {tr("Set up Full Node", "Ρύθμιση πλήρους κόμβου")}
               </button>
             </div>
             <p className="muted" aria-live="polite">
               {fullNode
-                ? "After you unlock, start and sync a local node. HPAY will use the configured node, which may be public, until you switch."
-                : "Use the configured node without downloading the blockchain. You can run your own node later."}
+                ? tr("After you unlock, start and sync a local node. HPAY will use the configured node, which may be public, until you switch.", "Μετά το ξεκλείδωμα, εκκίνησε και συγχρόνισε τον τοπικό κόμβο. Μέχρι να συνδεθείς σε αυτόν, το HPAY θα χρησιμοποιεί τον ήδη επιλεγμένο κόμβο, ο οποίος μπορεί να είναι δημόσιος.")
+                : tr("Use the configured node without downloading the blockchain. You can run your own node later.", "Χρήση του επιλεγμένου κόμβου χωρίς λήψη της αλυσίδας. Μπορείς να ξεκινήσεις δικό σου κόμβο αργότερα.")}
             </p>
           </div>
         )}

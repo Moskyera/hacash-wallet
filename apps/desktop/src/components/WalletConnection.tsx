@@ -1,11 +1,14 @@
+import { useDesktopText } from "../desktopCopy";
 import { useEffect, useState } from "react";
 import { api, type NodeSupervisorReport, type WalletStatus } from "../api";
+import { nodeHeadline } from "../nodeGreek";
 import { canAdoptNode, peerCount, walletNodeLabel } from "../nodeSupervisor";
 
 export default function WalletConnection({ status, onOpen }: {
   status: WalletStatus | null;
   onOpen: () => void;
 }) {
+  const tr = useDesktopText();
   const [observed, setObserved] = useState<NodeSupervisorReport | null>(null);
   const endpoint = status?.node_url.replace(/\/+$/, "");
   const local = walletNodeLabel(endpoint) === "Local API";
@@ -34,13 +37,13 @@ export default function WalletConnection({ status, onOpen }: {
   return (
     <button className="portfolio-connection" type="button" onClick={onOpen}>
       <span className="connection-title">
-        <span>{verified ? "Full Node" : walletNodeLabel(endpoint)}</span>
+        <span>{verified ? tr("Full Node", "Πλήρης κόμβος") : walletNodeLabel(endpoint, tr)}</span>
         <span aria-hidden>→</span>
       </span>
       <span className="connection-detail">
         {verified && report.height != null ?
-          [`Block ${report.height.toLocaleString()}`, peers != null ? `${peers} peers` : null, age != null ? `${Math.floor(age / 60)}m ago` : null].filter(Boolean).join(" · ")
-          : report?.ours ? report.headline : "Manage your full node"}
+          [`${tr("Block", "Μπλοκ")} ${report.height.toLocaleString()}`, peers != null ? `${peers} ${tr("peers", "συνδέσεις")}` : null, age != null ? tr(`${Math.floor(age / 60)}m ago`, `πριν από ${Math.floor(age / 60)} λ.`) : null].filter(Boolean).join(" · ")
+          : report?.ours ? tr(report.headline, nodeHeadline(report)) : tr("Manage your full node", "Διαχείριση πλήρους κόμβου")}
       </span>
     </button>
   );

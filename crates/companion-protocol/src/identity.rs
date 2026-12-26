@@ -185,7 +185,7 @@ impl PlatformP256Signature {
                 Signature::from_der(bytes).map_err(|_| CompanionError::InvalidSignature)?
             }
         };
-        Ok(signature.normalize_s().unwrap_or(signature))
+        Ok(signature.normalize_s())
     }
 
     fn normalized_fixed_hex(&self) -> CompanionResult<String> {
@@ -213,7 +213,7 @@ impl PlatformDeviceIdentity {
         Ok(Self {
             device_id,
             role,
-            public_key_sec1: verifying_key.to_encoded_point(true).as_bytes().to_vec(),
+            public_key_sec1: verifying_key.to_sec1_point(true).as_bytes().to_vec(),
         })
     }
 
@@ -286,7 +286,7 @@ impl std::fmt::Debug for DeviceSignatureVerifier {
             .debug_struct("DeviceSignatureVerifier")
             .field(
                 "public_key_sec1",
-                &hex::encode(self.verifying_key.to_encoded_point(true).as_bytes()),
+                &hex::encode(self.verifying_key.to_sec1_point(true).as_bytes()),
             )
             .finish()
     }
@@ -428,13 +428,13 @@ impl std::fmt::Debug for SoftwareDeviceIdentity {
 #[cfg(any(test, feature = "dev-software-identity"))]
 impl SoftwareDeviceIdentity {
     pub fn generate(role: DeviceRole) -> Self {
-        let signing_key = SigningKey::random(&mut OsRng);
+        let signing_key = <SigningKey as p256::elliptic_curve::Generate>::generate();
         let identity = PlatformDeviceIdentity::new(
             DeviceId::random(role),
             role,
             signing_key
                 .verifying_key()
-                .to_encoded_point(true)
+                .to_sec1_point(true)
                 .as_bytes()
                 .to_vec(),
         )

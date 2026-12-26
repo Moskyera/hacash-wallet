@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useLocale } from "../locale";
+import RecoveryCopy from "../components/RecoveryCopy";
 
 type Props = {
   busy: boolean;
@@ -63,6 +64,8 @@ export default function SecurityScreen({
 
       <hr className="divider" />
 
+      <RecoveryCopy busy={busy} />
+      <hr className="divider" />
       <h3>{t("security.exportBackup")}</h3>
       <p className="muted">{t("security.exportBackupHint")}</p>
       <label>{t("security.exportPassphrase")}</label>

@@ -74,7 +74,7 @@ impl AgentDesktopCompanionSigner {
             DeviceRole::Desktop,
             signing_key
                 .verifying_key()
-                .to_encoded_point(true)
+                .to_sec1_point(true)
                 .as_bytes()
                 .to_vec(),
         )
@@ -179,7 +179,7 @@ mod tests {
 
     #[tokio::test]
     async fn typed_pairing_works_until_authority_is_disabled_then_fails_closed() {
-        let secret = SecretKey::random(&mut rand::rngs::OsRng).to_bytes();
+        let secret = <SecretKey as p256::elliptic_curve::Generate>::generate().to_bytes();
         let signer = AgentDesktopCompanionSigner::from_unlocked_secret(
             DeviceId::parse("desktop_11111111111111111111111111111111").unwrap(),
             secret.as_ref(),

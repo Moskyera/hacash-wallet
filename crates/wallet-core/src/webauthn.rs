@@ -14,7 +14,6 @@ use coset::{
     AsCborValue, CborSerializable, CoseKey, Label, RegisteredLabel, RegisteredLabelWithPrivate,
     cbor::value::Value, iana,
 };
-use p256::EncodedPoint;
 use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -682,9 +681,7 @@ fn validate_cose_es256(cose: &CoseKey) -> WalletResult<VerifyingKey> {
     uncompressed.push(0x04);
     uncompressed.extend_from_slice(x);
     uncompressed.extend_from_slice(y);
-    let point =
-        EncodedPoint::from_bytes(&uncompressed).map_err(|e| WalletError::Policy(e.to_string()))?;
-    VerifyingKey::from_encoded_point(&point)
+    VerifyingKey::from_sec1_bytes(&uncompressed)
         .map_err(|e| WalletError::Policy(format!("invalid WebAuthn P-256 key: {e}")))
 }
 

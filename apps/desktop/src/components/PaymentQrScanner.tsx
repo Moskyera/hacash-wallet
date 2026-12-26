@@ -1,3 +1,4 @@
+import { useDesktopText } from "../desktopCopy";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Html5Qrcode } from "html5-qrcode";
 import { isValidHacashAddress, parsePaymentQr, type PaymentQrPayload } from "../paymentQr";
@@ -17,6 +18,7 @@ export default function PaymentQrScanner({
   disabled = false,
   addressOnly = false,
 }: Props) {
+  const tr = useDesktopText();
   const [scanning, setScanning] = useState(false);
   const [pasteInput, setPasteInput] = useState("");
   const scannerRef = useRef<Html5Qrcode | null>(null);
@@ -43,12 +45,12 @@ export default function PaymentQrScanner({
   function ingest(text: string) {
     if (handledRef.current) return;
     if (addressOnly && !isValidHacashAddress(text.replace(/^hacash:/i, ""))) {
-      onError("Use a Hacash address QR without a payment amount or other parameters.");
+      onError(tr("Use a Hacash address QR without a payment amount or other parameters.", "Χρησιμοποίησε QR διεύθυνσης Hacash χωρίς ποσό πληρωμής ή άλλες παραμέτρους."));
       return;
     }
     const payload = parsePaymentQr(text);
     if (!payload) {
-      onError("Not a Hacash payment QR. expected address or hacash:… URI.");
+      onError(tr("Not a Hacash payment QR. expected address or hacash:… URI.", "Μη έγκυρο QR πληρωμής Hacash. Χρειάζεται διεύθυνση ή URI hacash:…"));
       return;
     }
     handledRef.current = true;
@@ -75,7 +77,7 @@ export default function PaymentQrScanner({
     } catch (e) {
       setScanning(false);
       scannerRef.current = null;
-      onError(`Camera unavailable: ${e}`);
+      onError(tr(`Camera unavailable: ${e}`, `Μη διαθέσιμη κάμερα · ${e}`));
     }
   }
 
@@ -89,11 +91,11 @@ export default function PaymentQrScanner({
     <div className="payment-qr-scanner">
       <div className="actions-row">
         <button type="button" disabled={disabled} onClick={() => void toggleScanner()}>
-          {scanning ? "Stop camera" : "Open camera scanner"}
+          {scanning ? tr("Stop camera", "Διακοπή κάμερας") : tr("Open camera scanner", "Άνοιγμα κάμερας")}
         </button>
       </div>
       <div id={mountId} className={`qr-reader ${scanning ? "active" : ""}`} />
-      <label className="muted small-note">{addressOnly ? "Or paste a Hacash address" : "Or paste payment URI / address"}</label>
+      <label className="muted small-note">{addressOnly ? tr("Or paste a Hacash address", "Ή επικόλλησε διεύθυνση Hacash") : tr("Or paste payment URI / address", "Ή επικόλλησε URI πληρωμής ή διεύθυνση")}</label>
       <textarea
         value={pasteInput}
         onChange={(e) => setPasteInput(e.target.value)}
@@ -102,7 +104,7 @@ export default function PaymentQrScanner({
         disabled={disabled}
       />
       <button type="button" disabled={disabled || !pasteInput.trim()} onClick={handlePaste}>
-        Use pasted code
+        {tr("Use pasted code", "Χρήση κωδικού")}
       </button>
     </div>
   );

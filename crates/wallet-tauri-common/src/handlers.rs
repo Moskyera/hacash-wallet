@@ -19,6 +19,7 @@ macro_rules! wallet_invoke_handler {
             wallet_tauri_common::commands::wallet_update_settings,
             wallet_tauri_common::commands::wallet_reset,
             wallet_tauri_common::commands::wallet_tx_history,
+            wallet_tauri_common::commands::wallet_chain_history,
             wallet_tauri_common::commands::wallet_clear_tx_history,
             wallet_tauri_common::commands::wallet_fast_pay_status,
             wallet_tauri_common::commands::wallet_fast_pay_inbox,

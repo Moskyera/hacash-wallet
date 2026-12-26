@@ -238,7 +238,7 @@ impl MobilePairingAttempt {
         if mobile_signer.identity().role() != DeviceRole::Mobile {
             return Err(CompanionError::PairingMismatch);
         }
-        let secret = StaticSecret::random_from_rng(OsRng);
+        let secret = StaticSecret::random();
         let public = PublicKey::from(&secret);
         let mut challenge = [0_u8; 32];
         OsRng.fill_bytes(&mut challenge);
@@ -407,7 +407,7 @@ impl PairingSession {
         let expires_at = now
             .checked_add(lifetime_secs)
             .ok_or(CompanionError::PairingMismatch)?;
-        let secret = StaticSecret::random_from_rng(OsRng);
+        let secret = StaticSecret::random();
         let public = PublicKey::from(&secret);
         let mut random = [0_u8; 32];
         OsRng.fill_bytes(&mut random);

@@ -184,7 +184,9 @@ pub async fn wallet_import<R: tauri::Runtime>(
 pub fn wallet_unlock(passphrase: String, state: State<'_, AppState>) -> Result<String, String> {
     let passphrase = Zeroizing::new(passphrase);
     let mut svc = state.inner.blocking_lock();
-    svc.unlock(&passphrase).map_err(|e| e.to_string())
+    let address = svc.unlock(&passphrase).map_err(|e| e.to_string())?;
+    crate::backup_commands::refresh_recovery(&mut svc, &passphrase);
+    Ok(address)
 }
 
 #[tauri::command]
@@ -220,6 +222,19 @@ pub async fn wallet_balance(app: AppHandle, state: State<'_, AppState>) -> Resul
         }
         Err(error) => Err(error.to_string()),
     }
+}
+
+#[tauri::command]
+pub async fn wallet_portfolio_samples(
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let rows = state
+        .inner
+        .lock()
+        .await
+        .portfolio_samples()
+        .map_err(|e| e.to_string())?;
+    serde_json::to_value(rows).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -356,6 +371,29 @@ pub async fn wallet_reset(
     // carrying it: without this the socket went on serving the deleted wallet
     // while the screen said it served nobody.
     sync_relay_after_node_change(&app).await
+}
+
+#[tauri::command]
+pub async fn wallet_chain_history(
+    state: State<'_, AppState>,
+    cursor: Option<hacash_wallet_core::wallet::chain_history::Cursor>,
+) -> Result<hacash_wallet_core::wallet::chain_history::Page, String> {
+    let reader = state
+        .inner
+        .lock()
+        .await
+        .transfer_reader()
+        .map_err(|e| e.to_string())?;
+    let page = tokio::time::timeout(std::time::Duration::from_secs(30), reader.page(cursor))
+        .await
+        .map_err(|_| "History scan timed out".to_string())?
+        .map_err(|e| e.to_string())?;
+    state
+        .inner
+        .lock()
+        .await
+        .finish_transfer_page(reader, page)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

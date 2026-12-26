@@ -8,6 +8,7 @@ import { maskAddress } from "../privacy";
 import type { Screen } from "./types";
 
 type Props = {
+  onAsset?: import("./types").OpenAsset;
   status: WalletStatus | null;
   assets: AssetSummary | null;
   assetTrends: AssetTrendHistory;
@@ -35,6 +36,7 @@ type Props = {
  * than leaving it out, since someone would read a wrong answer as reassurance.
  */
 export default function DualWorkspaceScreen({
+  onAsset,
   status,
   assets,
   assetTrends,
@@ -90,7 +92,7 @@ export default function DualWorkspaceScreen({
             <h2>My Wallet</h2>
             <span className="workspace-tag">Open</span>
           </header>
-          <BalanceOverview networkMode={status?.network_mode} assets={assets} trends={assetTrends} hideBalances={hideBalances} />
+          <BalanceOverview onAsset={onAsset} canSend={!!status && !status.watch_only && status.hardware_signing_mode !== "airgap_only"} networkMode={status?.network_mode} assets={assets} trends={assetTrends} hideBalances={hideBalances} />
           <div className="workspace-actions">
             <button type="button" onClick={() => onNavigate("send")}>Send</button>
             <button type="button" onClick={() => onNavigate("receive")}>Receive</button>

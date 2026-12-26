@@ -7,6 +7,7 @@ import { open } from "@tauri-apps/plugin-shell";
 
 import type { AssetSummary, PrivacySettings, TxRecord, WalletStatus } from "../api";
 import type { AssetTrendHistory } from "../assetTrends";
+import { greekBlockedNotice, greekHttpDisclosure, useDesktopText, type DesktopText } from "../desktopCopy";
 import BalanceOverview from "../components/BalanceOverview";
 import HacdDappConnect from "../components/HacdDappConnect";
 import { formatInvokeError } from "../formatInvokeError";
@@ -18,6 +19,10 @@ import { formatCountdown, type Screen } from "./types";
 
 type Props = {
   status: WalletStatus | null;
+  portfolio?: import("../portfolio").PortfolioSeries;
+  busy?: boolean;
+  onAsset?: import("./types").OpenAsset;
+  onToggleBalances?: () => void;
   assets: AssetSummary | null;
   assetTrends: AssetTrendHistory;
   history: TxRecord[];
@@ -34,6 +39,10 @@ type Props = {
 
 export default function HomeScreen({
   status,
+  busy,
+  portfolio,
+  onAsset,
+  onToggleBalances,
   assets,
   assetTrends,
   history,
@@ -48,6 +57,11 @@ export default function HomeScreen({
   clearMessages,
 }: Props) {
   const { t } = useLocale();
+  const tr = useDesktopText();
+  const profile = status?.security_profile;
+  const greekProfiles: Record<string, string> = {
+    balanced: "Ισορροπημένο", strict: "Αυστηρό", standard: "Τυπικό", high: "Υψηλό",
+  };
   /**
    * Said on the first screen, not discovered at the Send button.
    *
@@ -76,18 +90,18 @@ export default function HomeScreen({
 
       {sendBlocked ? (
         <div className="alert dashboard-send-blocked" role="note">
-          <p>{sendBlocked}</p>
+          <p>{tr(sendBlocked, greekBlockedNotice(status?.node_url))}</p>
           <button type="button" onClick={() => onNavigate("settings")}>
-            Open Settings
+            {tr("Open Settings", "Άνοιγμα ρυθμίσεων")}
           </button>
         </div>
       ) : null}
 
       {plaintextCost ? (
         <div className="alert dashboard-send-blocked" role="note">
-          <p>{plaintextCost}</p>
+          <p>{tr(plaintextCost, greekHttpDisclosure)}</p>
           <button type="button" onClick={() => onNavigate("settings")}>
-            Open Settings
+            {tr("Open Settings", "Άνοιγμα ρυθμίσεων")}
           </button>
         </div>
       ) : null}
@@ -95,12 +109,17 @@ export default function HomeScreen({
       <div className="dashboard-grid">
         <article className="dashboard-card dashboard-portfolio-card">
           <BalanceOverview
+            portfolioSeries={portfolio}
+            busy={busy}
+            onAsset={onAsset}
+            onToggleBalances={onToggleBalances}
+            canSend={!!status && !status.watch_only && status.hardware_signing_mode !== "airgap_only"}
             networkMode={status?.network_mode}
             shortcuts={
               <>
                 <div className="portfolio-shortcuts">
-                  {!status?.watch_only && <button className="primary" type="button" onClick={() => onNavigate("send")}>↑ Send</button>}
-                  <button type="button" onClick={() => onNavigate("receive")}>↓ Receive</button>
+                  {!status?.watch_only && <button className="primary" type="button" onClick={() => onNavigate("send")}>{tr("↑ Send", "↑ Αποστολή")}</button>}
+                  <button type="button" onClick={() => onNavigate("receive")}>{tr("↓ Receive", "↓ Λήψη")}</button>
                 </div>
                 <WalletConnection status={status} onOpen={() => onNavigate("fullnode")} />
               </>
@@ -110,9 +129,10 @@ export default function HomeScreen({
             hideBalances={hideBalances}
           />
           <div className="portfolio-meta">
-            <span>Privacy {privacy.hide_balances || privacy.hide_addresses ? "on" : "standard"}</span>
+            <span>{hideBalances ? tr("Balances hidden", "Κρυφά υπόλοιπα") : tr("Balances visible", "Ορατά υπόλοιπα")}</span>
+            <span>{hideAddresses ? tr("Addresses hidden", "Κρυφές διευθύνσεις") : tr("Addresses visible", "Ορατές διευθύνσεις")}</span>
             {status?.seconds_until_lock != null ? (
-              <span>Auto-lock {formatCountdown(status.seconds_until_lock)}</span>
+              <span>{tr("Auto-lock", "Αυτόματο κλείδωμα")} {formatCountdown(status.seconds_until_lock)}</span>
             ) : null}
           </div>
         </article>
@@ -121,9 +141,9 @@ export default function HomeScreen({
 
       <div className="dashboard-panel-row">
         <section className="dashboard-card dashboard-activity-card">
-          <DashboardHeading title="Recent activity" action="View all" onAction={() => onNavigate("history")} />
+          <DashboardHeading title={tr("Recent activity", "Πρόσφατη δραστηριότητα")} action={tr("View all", "Προβολή όλων")} onAction={() => onNavigate("history")} />
           {history.length === 0 ? (
-            <div className="dashboard-empty">No wallet activity recorded on this device.</div>
+            <div className="dashboard-empty">{tr("No wallet activity recorded on this device.", "Δεν υπάρχει καταγεγραμμένη δραστηριότητα στη συσκευή.")}</div>
           ) : (
             <div className="dashboard-activity-list">
               {history.slice(0, 5).map((row) => (
@@ -143,22 +163,22 @@ export default function HomeScreen({
         </section>
 
         <section className="dashboard-card dashboard-status-card">
-          <DashboardHeading title="Fast Pay status" />
-          <StatusLine label="Status" value={fastPayReady ? "Ready" : "Setup required"} ready={fastPayReady} />
-          <StatusLine label="Channel" value={status?.channel_id ? "Open" : "Not configured"} ready={Boolean(status?.channel_id)} />
-          <StatusLine label="Route" value={status?.l2_enabled ? "L2 enabled" : "L1 only"} ready={Boolean(status?.l2_enabled)} />
+          <DashboardHeading title={tr("Fast Pay status", "Κατάσταση Fast Pay")} />
+          <StatusLine label={tr("Status", "Κατάσταση")} value={fastPayReady ? tr("Ready", "Έτοιμο") : tr("Setup required", "Χρειάζεται ρύθμιση")} ready={fastPayReady} />
+          <StatusLine label={tr("Channel", "Κανάλι")} value={status?.channel_id ? tr("Open", "Ανοιχτό") : tr("Not configured", "Χωρίς ρύθμιση")} ready={Boolean(status?.channel_id)} />
+          <StatusLine label={tr("Route", "Διαδρομή")} value={status?.l2_enabled ? tr("L2 enabled", "Ενεργό L2") : tr("L1 only", "Μόνο L1")} ready={Boolean(status?.l2_enabled)} />
           {!status?.watch_only ? (
-            <button type="button" className="dashboard-text-action" onClick={() => onNavigate("fastpay")}>Manage Fast Pay</button>
+            <button type="button" className="dashboard-text-action" onClick={() => onNavigate("fastpay")}>{tr("Manage Fast Pay", "Διαχείριση Fast Pay")}</button>
           ) : null}
         </section>
 
         <section className="dashboard-card dashboard-status-card">
-          <DashboardHeading title="Security status" />
-          <StatusLine label="Encrypted vault" value={status?.locked ? "Locked" : "Active"} ready={!status?.locked} />
-          <StatusLine label="Security profile" value={status?.security_profile ?? "Unavailable"} ready={Boolean(status?.security_profile)} />
-          <StatusLine label="Signing" value={signingLabel(status)} ready={Boolean(status?.signing_available)} />
-          <StatusLine label="Privacy" value={privacy.screen_privacy ? "Protected" : "Standard"} ready={privacy.screen_privacy} />
-          <button type="button" className="dashboard-text-action" onClick={() => onNavigate("security")}>Review security</button>
+          <DashboardHeading title={tr("Security status", "Ασφάλεια")} />
+          <StatusLine label={tr("Encrypted vault", "Κρυπτογραφημένη θυρίδα")} value={status?.locked ? tr("Locked", "Κλειδωμένη") : tr("Active", "Ενεργή")} ready={!status?.locked} />
+          <StatusLine label={tr("Security profile", "Προφίλ ασφάλειας")} value={profile ? tr(profile, greekProfiles[profile] ?? profile) : tr("Unavailable", "Μη διαθέσιμο")} ready={Boolean(status?.security_profile)} />
+          <StatusLine label={tr("Signing", "Υπογραφή")} value={signingLabel(status, tr)} ready={Boolean(status?.signing_available)} />
+          <StatusLine label={tr("Screen protection", "Προστασία οθόνης")} value={privacy.screen_privacy ? tr("Protected", "Ενεργή") : tr("Standard", "Τυπική")} ready={privacy.screen_privacy} />
+          <button type="button" className="dashboard-text-action" onClick={() => onNavigate("security")}>{tr("Review security", "Έλεγχος ασφάλειας")}</button>
         </section>
 
         <AgentWalletCard onOpenAgent={onOpenAgent} />
@@ -166,7 +186,7 @@ export default function HomeScreen({
 
       {lastTx ? (
         <div className="success-box dashboard-last-tx">
-          Last transaction: <code>{maskHash(lastTx, hideAddresses)}</code>
+          {tr("Last transaction:", "Τελευταία συναλλαγή")} <code>{maskHash(lastTx, hideAddresses)}</code>
         </div>
       ) : null}
 
@@ -195,9 +215,10 @@ export default function HomeScreen({
  * on this screen cannot guess: going there locks this wallet.
  */
 function AgentWalletCard({ onOpenAgent }: { onOpenAgent: () => void }) {
+  const tr = useDesktopText();
   return (
     <section className="dashboard-card dashboard-agent-card">
-      <DashboardHeading title="AI Agent Wallet" />
+      <DashboardHeading title={tr("AI Agent Wallet", "Πορτοφόλι AI")} />
       <div className="dashboard-agent-body">
         <span className="dashboard-agent-mark" aria-hidden>
           <svg viewBox="0 0 24 24" role="presentation">
@@ -209,16 +230,14 @@ function AgentWalletCard({ onOpenAgent }: { onOpenAgent: () => void }) {
           </svg>
         </span>
         <p className="dashboard-agent-copy">
-          A separate wallet with its own key and its own spending limits, for payments an
-          AI agent asks you to approve.
+          {tr("A separate wallet with its own key and its own spending limits, for payments an AI agent asks you to approve.", "Ξεχωριστό πορτοφόλι με δικό του κλειδί και όρια δαπανών για πληρωμές που ζητά να εγκρίνεις ένας βοηθός AI.")}
         </p>
       </div>
       <button type="button" className="dashboard-agent-open" onClick={onOpenAgent}>
-        Open AI Agent Wallet
+        {tr("Open AI Agent Wallet", "Άνοιγμα πορτοφολιού AI")}
       </button>
       <p className="dashboard-agent-note">
-        Opening it locks My Wallet. The two never share a key, a passphrase or an unlock
-        session, so only one is open at a time.
+        {tr("Opening it locks My Wallet. The two never share a key, a passphrase or an unlock session, so only one is open at a time.", "Το προσωπικό πορτοφόλι θα κλειδώσει. Τα δύο πορτοφόλια έχουν ανεξάρτητα κλειδιά, φράσεις πρόσβασης και συνεδρίες ξεκλειδώματος.")}
       </p>
     </section>
   );
@@ -242,10 +261,10 @@ function StatusLine({ label, value, ready }: { label: string; value: string; rea
   );
 }
 
-function signingLabel(status: WalletStatus | null): string {
-  if (!status) return "Unavailable";
-  if (status.hardware_signing_mode === "airgap_only") return "Cold Vault";
-  if (status.hardware_signing_mode === "webauthn_gate") return "WebAuthn gated";
-  if (status.watch_only) return "Watch only";
-  return status.signing_available ? "Local signing" : "Unavailable";
+function signingLabel(status: WalletStatus | null, tr: DesktopText): string {
+  if (!status) return tr("Unavailable", "Μη διαθέσιμο");
+  if (status.hardware_signing_mode === "airgap_only") return tr("Cold Vault", "Εκτός σύνδεσης");
+  if (status.hardware_signing_mode === "webauthn_gate") return tr("WebAuthn gated", "Έλεγχος WebAuthn");
+  if (status.watch_only) return tr("Watch only", "Μόνο προβολή");
+  return status.signing_available ? tr("Local signing", "Τοπική υπογραφή") : tr("Unavailable", "Μη διαθέσιμο");
 }

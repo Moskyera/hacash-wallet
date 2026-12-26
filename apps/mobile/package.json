@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@hacash/wallet-ui": "file:../../packages/wallet-ui",
-    "@tauri-apps/api": "^2",
+    "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-biometric": "~2",
     "@tauri-apps/plugin-deep-link": "~2",
     "@tauri-apps/plugin-opener": "^2",
@@ -27,7 +27,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

@@ -1,3 +1,4 @@
+import { useDesktopText } from "../desktopCopy";
 import { useEffect, useRef, useState } from "react";
 import {
   DustWhisperSettings,
@@ -38,6 +39,7 @@ export default function PrivacyScreen({
   onSaveWhisper,
   onClearHistory,
 }: Props) {
+  const tr = useDesktopText();
   const [privacyDraft, setPrivacyDraft] = useState<PrivacySettings>(DEFAULT_PRIVACY);
   const [whisperDraft, setWhisperDraft] = useState<DustWhisperSettings>(DEFAULT_DUST_WHISPER);
   const [whisperRelayText, setWhisperRelayText] = useState("");
@@ -80,10 +82,9 @@ export default function PrivacyScreen({
 
   return (
     <section className="panel">
-      <h2>Privacy</h2>
+      <h2>{tr("Privacy", "Απόρρητο")}</h2>
       <p className="muted">
-        Control what appears on screen and what is stored locally. Keys stay encrypted.
-        these settings reduce shoulder-surfing and local metadata exposure.
+        {tr("Control what appears on screen and what is stored locally. Keys stay encrypted. these settings reduce shoulder-surfing and local metadata exposure.", "Επίλεξε τι θα φαίνεται στην οθόνη και τι θα αποθηκεύεται στη συσκευή. Τα κλειδιά παραμένουν κρυπτογραφημένα.")}
       </p>
 
       <label className="check-row">
@@ -94,7 +95,7 @@ export default function PrivacyScreen({
             setPrivacyDraft((p) => ({ ...p, hide_balances: e.target.checked }))
           }
         />
-        Hide balances
+        {tr("Hide balances", "Απόκρυψη υπολοίπων")}
       </label>
       <label className="check-row">
         <input
@@ -104,7 +105,7 @@ export default function PrivacyScreen({
             setPrivacyDraft((p) => ({ ...p, hide_addresses: e.target.checked }))
           }
         />
-        Hide addresses &amp; tx hashes
+        {tr("Hide addresses & tx hashes", "Απόκρυψη διευθύνσεων και αναγνωριστικών συναλλαγών")}
       </label>
       <label className="check-row">
         <input
@@ -114,7 +115,7 @@ export default function PrivacyScreen({
             setPrivacyDraft((p) => ({ ...p, screen_privacy: e.target.checked }))
           }
         />
-        Screen privacy (blur when unfocused)
+        {tr("Screen privacy (blur when unfocused)", "Απόκρυψη οθόνης όταν το παράθυρο δεν είναι ενεργό")}
       </label>
       <label className="check-row">
         <input
@@ -124,8 +125,14 @@ export default function PrivacyScreen({
             setPrivacyDraft((p) => ({ ...p, store_tx_history: e.target.checked }))
           }
         />
-        Store transaction history locally
+        {tr("Store transaction history locally", "Τοπική αποθήκευση ιστορικού συναλλαγών")}
       </label>
+      <p className="muted small">
+        {tr(
+          "When available, HPAY also keeps encrypted balance readings on this device for up to 30 days. Hiding balances pauses recording. Turning off history or clearing it deletes the saved chart.",
+          "Όταν είναι διαθέσιμη η κρυπτογραφημένη αποθήκευση, το HPAY διατηρεί στη συσκευή μετρήσεις υπολοίπων έως 30 ημέρες. Η απόκρυψη υπολοίπων διακόπτει προσωρινά την καταγραφή. Η απενεργοποίηση ή εκκαθάριση ιστορικού διαγράφει τα αποθηκευμένα δεδομένα του διαγράμματος.",
+        )}
+      </p>
       <label className="check-row">
         <input
           type="checkbox"
@@ -134,10 +141,10 @@ export default function PrivacyScreen({
             setPrivacyDraft((p) => ({ ...p, pause_auto_lock_dapp: e.target.checked }))
           }
         />
-        Pause auto-lock during HACD session (hacd.it)
+        {tr("Pause auto-lock during HACD session (hacd.it)", "Παύση αυτόματου κλειδώματος κατά τη συνεδρία HACD (hacd.it)")}
       </label>
 
-      <label>Clipboard auto-clear (seconds, 0 = off)</label>
+      <label>{tr("Clipboard auto-clear (seconds, 0 = off)", "Αυτόματη εκκαθάριση προχείρου (δευτερόλεπτα, 0 για απενεργοποίηση)")}</label>
       <input
         type="number"
         min="0"
@@ -153,10 +160,10 @@ export default function PrivacyScreen({
 
       <div className="actions-row">
         <button className="primary" disabled={busy} onClick={() => onSavePrivacy(privacyDraft)}>
-          Save privacy settings
+          {tr("Save privacy settings", "Αποθήκευση ρυθμίσεων απορρήτου")}
         </button>
         <button disabled={busy} onClick={onClearHistory}>
-          Clear local history
+          {tr("Clear local history", "Εκκαθάριση τοπικού ιστορικού")}
         </button>
       </div>
 

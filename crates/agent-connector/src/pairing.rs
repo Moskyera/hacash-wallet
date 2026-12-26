@@ -141,7 +141,7 @@ pub struct ServerIdentityKey {
 impl ServerIdentityKey {
     pub fn generate() -> Self {
         Self {
-            signing_key: SigningKey::random(&mut rand::rngs::OsRng),
+            signing_key: <SigningKey as p256::elliptic_curve::Generate>::generate(),
         }
     }
 
@@ -161,7 +161,7 @@ impl ServerIdentityKey {
         let identity_public_key_sec1_hex = hex::encode(
             self.signing_key
                 .verifying_key()
-                .to_encoded_point(true)
+                .to_sec1_point(true)
                 .as_bytes(),
         );
         let pinned = PinnedServerIdentity {
@@ -182,7 +182,7 @@ impl ServerIdentityKey {
 impl AgentIdentityKey {
     pub fn generate() -> Self {
         Self {
-            signing_key: SigningKey::random(&mut rand::rngs::OsRng),
+            signing_key: <SigningKey as p256::elliptic_curve::Generate>::generate(),
         }
     }
 
@@ -198,7 +198,7 @@ impl AgentIdentityKey {
         hex::encode(
             self.signing_key
                 .verifying_key()
-                .to_encoded_point(true)
+                .to_sec1_point(true)
                 .as_bytes(),
         )
     }
@@ -539,7 +539,7 @@ pub(crate) fn parse_verifying_key(encoded_hex: &str) -> ConnectorResult<Verifyin
 pub(crate) fn canonical_public_key(encoded_hex: &str) -> ConnectorResult<String> {
     Ok(hex::encode(
         parse_verifying_key(encoded_hex)?
-            .to_encoded_point(true)
+            .to_sec1_point(true)
             .as_bytes(),
     ))
 }
@@ -547,13 +547,13 @@ pub(crate) fn canonical_public_key(encoded_hex: &str) -> ConnectorResult<String>
 fn identity_key_sha256(encoded_hex: &str) -> ConnectorResult<String> {
     let key = parse_verifying_key(encoded_hex)?;
     Ok(hex::encode(Sha256::digest(
-        key.to_encoded_point(true).as_bytes(),
+        key.to_sec1_point(true).as_bytes(),
     )))
 }
 
 fn identity_fingerprint(encoded_hex: &str) -> ConnectorResult<String> {
     let key = parse_verifying_key(encoded_hex)?;
-    let digest = Sha256::digest(key.to_encoded_point(true).as_bytes());
+    let digest = Sha256::digest(key.to_sec1_point(true).as_bytes());
     let short = hex::encode_upper(&digest[..10]);
     Ok(short
         .as_bytes()
@@ -781,7 +781,7 @@ mod tests {
         let uncompressed = hex::encode(
             parse_verifying_key(&compressed)
                 .unwrap()
-                .to_encoded_point(false)
+                .to_sec1_point(false)
                 .as_bytes(),
         );
         let mut pairing =

@@ -678,6 +678,8 @@
 
 .mobile-activity-row strong {
   font-size: 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .mobile-activity-row small {
@@ -771,4 +773,392 @@
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+}
+
+/* Keep payment selection and the primary actions reachable on narrow phones. */
+.asset-selector {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid #282828;
+  border-radius: 12px;
+  background: #020202;
+}
+
+.asset-selector .asset-chip {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  justify-content: center;
+  margin: 0;
+  padding: 6px 0;
+  border-radius: 9px;
+  border-color: transparent;
+  background: transparent;
+  color: #b6b6b6;
+}
+
+.asset-selector .asset-chip.selected {
+  border-color: rgb(245 166 35 / 36%);
+  background: rgb(245 166 35 / 11%);
+  color: #ffbd52;
+}
+
+.asset-selector .asset-symbol {
+  font-size: clamp(0.65rem, 3.2vw, 0.81rem);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.asset-selector .asset-label {
+  display: none;
+}
+
+.mobile-home-dashboard .balance-hero {
+  margin-bottom: 0;
+  padding-block: 4px;
+}
+
+.mobile-home-dashboard .balance-total-card {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 0 16px;
+}
+
+.mobile-home-dashboard .balance-portfolio-header .label {
+  color: #bdbdbd;
+  font-size: 0.76rem;
+}
+
+.mobile-home-dashboard .pull-hint {
+  order: 1;
+  height: auto;
+  margin-top: 6px;
+  color: #929292;
+  font-size: 0.65rem;
+}
+
+.mobile-home-dashboard .balance-total-usd {
+  color: #aaa;
+}
+
+.mobile-home-dashboard .balance-primary-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mobile-home-dashboard .mobile-primary-actions-slot {
+  border: 0;
+  margin-bottom: 4px;
+}
+
+.mobile-home-dashboard .quick-action {
+  padding: 9px 1px;
+  border-radius: 12px;
+  color: #ddd;
+  font-size: clamp(0.58rem, 2.8vw, 0.72rem);
+}
+
+.mobile-home-dashboard .quick-action-icon {
+  width: 23px;
+  height: 23px;
+}
+
+.mobile-assets-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 3px 10px;
+}
+
+.mobile-assets-heading h2 {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 650;
+}
+
+.mobile-assets-heading span {
+  color: #a6a6a6;
+  font-size: 0.72rem;
+}
+
+.mobile-home-dashboard .balance-assets-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.mobile-home-dashboard .balance-asset-card {
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  border-radius: 13px;
+}
+
+.mobile-home-dashboard .balance-asset-heading .symbol {
+  color: #f0f0f0;
+  font-size: 0.82rem;
+}
+
+.mobile-home-dashboard .balance-asset-unit-price,
+.mobile-home-dashboard .balance-asset-card .usd,
+.mobile-husd-card small {
+  display: block;
+  margin: 3px 0 0;
+  color: #a3a3a3;
+  font-size: 0.68rem;
+  font-weight: 450;
+  letter-spacing: 0;
+}
+
+.mobile-home-dashboard .balance-asset-card .amount,
+.mobile-husd-value strong {
+  font-size: 0.9rem;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mobile-home-dashboard .balance-usd-note {
+  font-size: 0.66rem;
+  color: #919191;
+}
+
+.mobile-husd-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px 6px;
+  border: 1px solid #254238;
+  border-radius: 13px;
+  background: linear-gradient(110deg, #0c1c16, #060807 76%);
+}
+
+.mobile-husd-identity {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.mobile-husd-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  background: #143b2c;
+  border: 1px solid #35775c;
+  color: #9ce9c7;
+  font-size: 0.88rem;
+  font-weight: 750;
+  letter-spacing: -0.05em;
+  border-radius: 50%;
+}
+
+.mobile-husd-identity strong {
+  display: block;
+  font-size: 0.85rem;
+}
+
+.mobile-husd-identity small {
+  display: block;
+  color: #a6bcb2;
+  margin-top: 3px;
+  font-size: 0.71rem;
+}
+
+.mobile-husd-value {
+  text-align: right;
+}
+
+.mobile-husd-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 6px;
+  border-top: 1px solid #21352d;
+  padding-top: 3px;
+}
+
+.mobile-husd-actions button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: #b8efd5;
+  font-size: 0.83rem;
+}
+
+.mobile-husd-actions button span {
+  font-size: 1.08rem;
+}
+
+.mobile-husd-note {
+  padding: 11px 12px;
+  border: 1px solid #43341d;
+  border-radius: 10px;
+  background: #1b150d;
+  color: #f5ca89;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.mobile-husd-form .label {
+  color: #c6c6c6;
+  font-size: 0.8rem;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.mobile-husd-form .muted,
+.husd-receive .muted {
+  color: #ababab;
+}
+
+.mobile-husd-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mobile-husd-input input {
+  margin: 0;
+  min-width: 0;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mobile-husd-input button {
+  width: auto;
+  min-height: 44px;
+  color: var(--accent);
+}
+
+.mobile-husd-available {
+  color: #a7e8c9;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mobile-husd-review h3 {
+  margin-top: 20px;
+}
+
+.mobile-husd-review dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 14px;
+  font-size: 0.85rem;
+  border-block: 1px solid #2e2e2e;
+  padding: 16px 0;
+}
+
+.mobile-husd-review dt {
+  color: #b3b3b3;
+}
+
+.mobile-husd-review dd {
+  text-align: right;
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.mobile-husd-review dd:first-of-type {
+  color: #a7e8c9;
+}
+
+.mobile-husd-review code {
+  font-size: 0.76rem;
+}
+
+.husd-receive .qr-img {
+  width: min(100%, 240px);
+  height: auto;
+}
+
+.husd-receive .address-box {
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.mobile-activity-row .activity-amount {
+  display: grid;
+  gap: 2px;
+  max-width: 40vw;
+  color: #e7e7e7;
+  font-size: 0.77rem;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.mobile-activity-row .activity-mark {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  background: #222;
+  color: #ccc;
+  font-size: 0.66rem;
+}
+
+.mobile-activity-row .activity-amount small {
+  text-transform: capitalize;
+}
+
+.mobile-activity-row .activity-pending ~ .activity-amount small {
+  color: #efb455;
+}
+
+.mobile-activity-row .activity-confirmed ~ .activity-amount small {
+  color: #87cca9;
+}
+
+.mobile-activity-row .activity-failed ~ .activity-amount small {
+  color: #ef8f89;
+}
+
+.mobile-chain-history header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.mobile-chain-history header h2 {
+  margin: 0;
+  font-size: 1.08rem;
+}
+
+.mobile-chain-history article {
+  border-top: 1px solid #303030;
+  margin-top: 16px;
+  padding-top: 14px;
+  font-size: 0.88rem;
+}
+
+.mobile-chain-history article strong:last-child {
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.mobile-chain-history article .received { color: #87cca9; }
+.mobile-chain-history article .sent { color: #efb455; }
+.mobile-chain-history article p { margin: 6px 0; }
+.mobile-chain-history article details { font-size: 0.82rem; }
+.mobile-chain-history article code { overflow-wrap: anywhere; }
+.mobile-chain-history article summary {
+  padding: 10px 0;
+  color: #d3d3d3;
+  cursor: pointer;
 }

@@ -87,7 +87,8 @@ impl AgentEncryptedVault {
         validate_network(network_mode)?;
 
         let primary_signing_device_id = format!("desktop_{}", uuid::Uuid::new_v4().simple());
-        let desktop_identity_secret = p256::SecretKey::random(&mut rand::rngs::OsRng);
+        let desktop_identity_secret =
+            <p256::SecretKey as p256::elliptic_curve::Generate>::generate();
         let desktop_identity_secret_hex = hex::encode(desktop_identity_secret.to_bytes());
         let account = WalletAccount::create_random().map_err(|_| AgentWalletError::Crypto)?;
         let address = account.address();

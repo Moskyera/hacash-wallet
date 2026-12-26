@@ -136,19 +136,20 @@ pub async fn wallet_node_supervisor_set_binary(
     // through to a hardcoded `C:/hpay/fullnode.exe` that any account on the
     // machine could overwrite and the supervisor would run. Writing it down is
     // what allowed that path to be removed, so the write is not a convenience.
-    let chosen = match path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
-        None => {
-            state.node.set_picked_binary(None);
-            None
-        }
-        Some(path) => {
-            let path = std::path::PathBuf::from(path);
-            crate::desktop_node::probe_node_binary(&path)
-                .map_err(|reason| format!("{}: {reason}", path.display()))?;
-            state.node.set_picked_binary(Some(path.clone()));
-            Some(path.to_string_lossy().into_owned())
-        }
-    };
+    let chosen = path
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned);
+    let picked = chosen.as_deref().map(std::path::PathBuf::from);
+    let candidate = picked.clone();
+    tokio::task::spawn_blocking(move || match candidate {
+        Some(path) => crate::desktop_node::approve_picked_binary(&path)
+            .map_err(|reason| format!("{}: {reason}", path.display())),
+        None => crate::desktop_node::forget_picked_binary(),
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     // After the probe, so a path that does not run is never written down.
     state
         .inner
@@ -156,5 +157,6 @@ pub async fn wallet_node_supervisor_set_binary(
         .await
         .set_node_binary_path(chosen)
         .map_err(|error| error.to_string())?;
+    state.node.set_picked_binary(picked);
     crate::desktop_node::node_supervisor_status(&state.node).await
 }

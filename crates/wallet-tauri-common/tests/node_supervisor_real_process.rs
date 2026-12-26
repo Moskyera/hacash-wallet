@@ -17,7 +17,9 @@
 
 use std::ffi::OsStr;
 use std::fs;
-use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
+use std::path::Path;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use wallet_tauri_common::desktop_node::{
@@ -29,6 +31,22 @@ use wallet_tauri_common::desktop_node::{
 /// where a person's vault lives.
 /// These tests move process-wide environment variables, so they take a turn.
 static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+// Never auto-discover a local installation. Supply both inputs explicitly to
+// exercise the real version probe, or run just the stand-ins and negative cases.
+fn approved_test_node() -> Option<PathBuf> {
+    use sha2::{Digest, Sha256};
+    let exe = PathBuf::from(std::env::var_os("HPAY_TEST_FULLNODE").filter(|p| !p.is_empty())?);
+    let trusted = std::env::var("HPAY_FULLNODE_SHA256")
+        .expect("HPAY_TEST_FULLNODE requires its trusted HPAY_FULLNODE_SHA256");
+    assert!(exe.is_absolute() && exe.is_file());
+    let digest = hex::encode(Sha256::digest(fs::read(&exe).unwrap()));
+    assert!(
+        digest.eq_ignore_ascii_case(&trusted),
+        "Untrusted test node."
+    );
+    Some(exe)
+}
 
 struct Sandbox {
     _turn: std::sync::MutexGuard<'static, ()>,
@@ -635,21 +653,13 @@ fn a_chain_folder_that_cannot_be_made_is_a_refusal_with_words_rather_than_an_err
     fs::create_dir_all(blocker.parent().unwrap()).unwrap();
     fs::write(&blocker, b"not a folder").unwrap();
 
-    // This needs a binary to resolve, so that the run reaches the folder step at
-    // all. The only one this machine may have is the one the guide tells people
-    // to build, and it is never executed here.
-    //
-    // PICKED EXPLICITLY, because the search list no longer ends at a hardcoded
-    // `C:/hpay/fullnode.exe`: that entry was removed for being a path every
-    // account on the machine can write and the supervisor then runs. This test
-    // used to lean on it, which is the same reliance the change is about. An
-    // explicit pick is how a person points the wallet at their own node now, so
-    // it is what the test does.
-    let candidate = Path::new("C:/hpay/fullnode.exe");
-    if !candidate.is_file() {
+    // The version probe must succeed before startup reaches folder creation.
+    let Some(candidate) = approved_test_node() else {
+        eprintln!("SKIPPED. Set HPAY_TEST_FULLNODE and HPAY_FULLNODE_SHA256.");
         return;
-    }
-    process.set_picked_binary(Some(candidate.to_path_buf()));
+    };
+    desktop_node::approve_picked_binary(&candidate).unwrap();
+    process.set_picked_binary(Some(candidate));
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -845,9 +855,8 @@ fn a_candidate_is_confirmed_by_running_it_and_never_by_its_filename() {
     assert!(desktop_node::probe_node_binary(dir.path()).is_err());
     assert!(desktop_node::probe_node_binary(&dir.path().join("nothing-here")).is_err());
 
-    let real = Path::new("C:/hpay/fullnode.exe");
-    if real.is_file() {
-        let probe = desktop_node::probe_node_binary(real).expect("the real fullnode answered");
+    if let Some(real) = approved_test_node() {
+        let probe = desktop_node::probe_node_binary(&real).expect("the real fullnode answered");
         assert!(probe.version.contains("full node"), "{}", probe.line);
         assert!(
             probe.database_type.is_some(),

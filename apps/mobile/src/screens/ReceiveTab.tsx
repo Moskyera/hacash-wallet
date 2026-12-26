@@ -1,5 +1,8 @@
+import { useMobileText } from "../mobileText";
 import { useEffect, useState } from "react";
-import AssetSelector from "../components/AssetSelector";
+import AssetSelector, { type MobilePaymentAsset } from "../components/AssetSelector";
+import HusdIdentity from "../components/HusdIdentity";
+import { HUSD_SERIAL } from "../husd";
 import BtcNetworkNotice from "../components/BtcNetworkNotice";
 import HacdDiamondVisual from "../components/HacdDiamondVisual";
 import PaymentQrDisplay from "../components/PaymentQrDisplay";
@@ -7,11 +10,13 @@ import { copyAndReport, maskAddress } from "../privacy";
 import {
   isValidHacdName,
   normalizeHacdName,
-  type PaymentAsset,
 } from "@hacash/wallet-ui";
 import { loadWalletHacdName, saveWalletHacdName } from "../utils/hacdName";
 
 type Props = {
+  mainnet: boolean;
+  asset: MobilePaymentAsset;
+  setAsset: (asset: MobilePaymentAsset) => void;
   address?: string | null;
   ownedHacdNames?: string[];
   receiveAmount: string;
@@ -24,6 +29,9 @@ type Props = {
 };
 
 export default function ReceiveTab({
+  mainnet,
+  asset,
+  setAsset,
   address,
   ownedHacdNames = [],
   receiveAmount,
@@ -34,7 +42,7 @@ export default function ReceiveTab({
   onShare,
   onToast,
 }: Props) {
-  const [asset, setAsset] = useState<PaymentAsset>("HAC");
+  const tr = useMobileText();
   const [hacdName, setHacdName] = useState(() => loadWalletHacdName() || ownedHacdNames[0] || "");
   const [hacdDisplay, setHacdDisplay] = useState<"name" | "visual">("visual");
 
@@ -71,11 +79,11 @@ export default function ReceiveTab({
     <div className="card receive-card">
       <div className="section-heading">
         <div>
-          <p className="eyebrow">Wallet address</p>
-          <h2>Receive</h2>
+          <p className="eyebrow">{tr("Wallet address", "Διεύθυνση πορτοφολιού")}</p>
+          <h2>{tr("Receive", "Λήψη")}</h2>
         </div>
       </div>
-      <AssetSelector value={asset} onChange={setAsset} />
+      <AssetSelector value={asset} mainnet={mainnet} onChange={setAsset} />
 
       {asset === "HAC" && (
         <section className="receive-section">
@@ -203,6 +211,30 @@ export default function ReceiveTab({
           )}
         </section>
       )}
+      {asset === "HUSD" && mainnet && (
+        <section className="receive-section husd-receive">
+          <HusdIdentity />
+          <p>{tr(`Ask the sender to select HUSD #${HUSD_SERIAL} on Hacash mainnet before scanning.`, `Ζήτησε από τον αποστολέα να επιλέξει HUSD #${HUSD_SERIAL} στο κύριο δίκτυο Hacash πριν σαρώσει το QR.`)}</p>
+          {address && (
+            <PaymentQrDisplay
+              key={address}
+              address={address}
+              addressOnly
+              hideAddress={hideAddresses}
+              caption={tr("Hacash address only", "Μόνο διεύθυνση Hacash")}
+            />
+          )}
+          <div className="address-box">
+            <code>{maskAddress(address, hideAddresses)}</code>
+          </div>
+          {!hideAddresses && address && (
+            <button type="button" className="primary" onClick={onCopyAddress}>
+              {tr("Copy Hacash address", "Αντιγραφή διεύθυνσης Hacash")}
+            </button>
+          )}
+          <p className="muted small">{tr("The QR contains no asset or amount. Transfers from other networks require a bridge.", "Το QR δεν περιέχει νόμισμα ή ποσό. Η μεταφορά από άλλο δίκτυο απαιτεί γέφυρα.")}</p>
+        </section>
+      )}
       {asset === "HIP20" && (
         <section className="receive-section">
           <div className="info-box">
@@ -224,7 +256,7 @@ export default function ReceiveTab({
           </div>
           {!hideAddresses && address && (
             <button type="button" className="primary" onClick={() => void onCopyAddress()}>
-              Copy Hacash address
+              {tr("Copy Hacash address", "Αντιγραφή διεύθυνσης Hacash")}
             </button>
           )}
         </section>

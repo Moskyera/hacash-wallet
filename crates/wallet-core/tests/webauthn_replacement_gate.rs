@@ -42,7 +42,7 @@ fn challenge_of(options: &str) -> String {
 }
 
 fn cose_public_key(key: &SigningKey) -> Vec<u8> {
-    let point = key.verifying_key().to_encoded_point(false);
+    let point = key.verifying_key().to_sec1_point(false);
     CoseKeyBuilder::new_ec2_pub_key(
         iana::EllipticCurve::P_256,
         point.x().unwrap().to_vec(),

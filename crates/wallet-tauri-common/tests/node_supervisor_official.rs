@@ -64,6 +64,7 @@ fn official_141_loopback_start_status_stop_and_restart() {
     }
     assert!(node::node_state_dir().starts_with(&wallet));
     let Managed(ref process) = Managed(NodeProcess::new());
+    node::approve_picked_binary(&exe).expect("approve the digest-verified test node");
     process.set_picked_binary(Some(exe.clone()));
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

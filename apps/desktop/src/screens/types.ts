@@ -1,3 +1,6 @@
+export type WalletAsset = "HAC" | "HACD" | "HUSD" | "BTC" | "HIP20";
+export type OpenAsset = (screen: "send" | "receive", asset: WalletAsset) => void;
+
 export type Screen =
   | "welcome"
   | "unlock"
@@ -29,21 +32,22 @@ export const NAV_GROUPS: { id: "wallet" | "tools" | "control"; items: NavItem[] 
     id: "wallet",
     items: [
       { id: "home", mark: "⌂" },
-      { id: "workspace", mark: "◫" },
       { id: "send", mark: "↑" },
       { id: "receive", mark: "↓" },
       { id: "hacd", mark: "◆" },
       { id: "history", mark: "≡" },
       { id: "fastpay", mark: "⚡" },
+      { id: "fullnode", mark: "⬡" },
     ],
   },
   {
     id: "tools",
     items: [
-      { id: "fullnode", mark: "⬡" },
+      { id: "workspace", mark: "◫" },
       { id: "messages", mark: "✉" },
       { id: "quantum", mark: "◇" },
       { id: "airgap", mark: "▣" },
+      { id: "advanced", mark: "⋯" },
     ],
   },
   {
@@ -52,7 +56,6 @@ export const NAV_GROUPS: { id: "wallet" | "tools" | "control"; items: NavItem[] 
       { id: "security", mark: "⛨" },
       { id: "privacy", mark: "◐" },
       { id: "settings", mark: "⚙" },
-      { id: "advanced", mark: "⋯" },
     ],
   },
 ];

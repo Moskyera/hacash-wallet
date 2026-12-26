@@ -222,6 +222,7 @@ fn download_http_client(timeouts: DownloadTimeouts) -> Result<reqwest::Client, S
         }
     });
     reqwest::Client::builder()
+        .no_proxy()
         .connect_timeout(timeouts.connect)
         .read_timeout(timeouts.read)
         .timeout(timeouts.overall)
@@ -455,11 +456,16 @@ pub fn run_windows_installer(path: &std::path::Path) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         return Ok(());
     }
-    std::process::Command::new("msiexec")
-        .args(["/i", &path_str])
-        .creation_flags(DETACHED_PROCESS)
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    let root = std::env::var_os("SystemRoot").ok_or("Windows system directory is unavailable")?;
+    std::process::Command::new(
+        std::path::PathBuf::from(root)
+            .join("System32")
+            .join("msiexec.exe"),
+    )
+    .args(["/i", &path_str])
+    .creation_flags(DETACHED_PROCESS)
+    .spawn()
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 

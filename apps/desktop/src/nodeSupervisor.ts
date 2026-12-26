@@ -30,16 +30,16 @@ import type { NodeSupervisorReport, NodeSupervisorState } from "./api";
 export type Tone = "ok" | "warn" | "bad" | "idle" | "busy";
 
 /** The selected route is not evidence that a node is reachable or current. */
-export function walletNodeLabel(raw: string | undefined): string {
-  if (!raw) return "Checking route";
-  if (isOfficialNodeUrl(raw)) return "Public node";
+export function walletNodeLabel(raw: string | undefined, tr: import("./desktopCopy").DesktopText = (en) => en): string {
+  if (!raw) return tr("Checking route", "Έλεγχος σύνδεσης");
+  if (isOfficialNodeUrl(raw)) return tr("Public node", "Δημόσιος κόμβος");
   try {
     const url = new URL(raw);
-    if (["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) return "Local API";
+    if (["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) return tr("Local API", "Τοπικό API");
   } catch {
-    return "Check settings";
+    return tr("Check settings", "Έλεγχος ρυθμίσεων");
   }
-  return "Custom node";
+  return tr("Custom node", "Άλλος κόμβος");
 }
 
 export function peerCount(report: NodeSupervisorReport): number | null {

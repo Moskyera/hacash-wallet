@@ -83,6 +83,8 @@ export function useWalletSession(showToast: (msg: string, kind: "success" | "inf
       .slice(0, 2)
       .find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
 
+    // The local ledger remains useful even when the node cannot serve a balance.
+    if (hist) setHistory(hist);
     if (summary) {
       setAssets(summary);
       setBalance(summary.hac_mei);
@@ -95,7 +97,6 @@ export function useWalletSession(showToast: (msg: string, kind: "success" | "inf
     }
 
     if (fp) setFastPay(fp);
-    if (hist) setHistory(hist);
     if (billRows) setBills(billRows);
     if (cfg) setSettings(cfg);
     setPlatformSec(plat);
@@ -167,6 +168,48 @@ export function useWalletSession(showToast: (msg: string, kind: "success" | "inf
       window.clearInterval(id);
     };
   }, [authScreen, clearUnlockedState, fetchStatus, status?.locked]);
+
+  useEffect(() => {
+    if (authScreen !== "app" || !status?.address || status.locked || busy || refreshing
+      || !privacy.store_tx_history || status.hardware_signing_mode === "airgap_only") return;
+    const pending = history.filter((row) => row.asset_serial && row.status === "pending"
+      && row.network_mode === status.network_mode);
+    if (!pending.length) return;
+
+    // Rust owns confirmation checks and filters queries by account and current network.
+    // Timers never sign, bump the idle timeout, or retry a payment.
+    let active = true;
+    let inFlight = false;
+    const pollHistory = async () => {
+      if (!active || inFlight || document.visibilityState === "hidden") return;
+      inFlight = true;
+      try {
+        const next = await api.txHistory();
+        if (!active) return;
+        const confirmed = next.some((row) => row.status === "confirmed" && pending.some(
+          (previous) => previous.tx_hash === row.tx_hash && previous.timestamp === row.timestamp,
+        ));
+        if (confirmed) {
+          const updated = await api.assetSummary().catch(() => null);
+          if (!active) return;
+          setAssets(updated);
+          setBalance(updated?.hac_mei ?? null);
+        }
+        setHistory(next);
+      } catch {
+        // A temporary connection failure leaves the existing status unchanged.
+      } finally {
+        inFlight = false;
+      }
+    };
+    const id = window.setInterval(() => void pollHistory(), 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+    };
+  }, [authScreen, history, status?.address, status?.node_url, status?.network_mode, status?.locked,
+      status?.hardware_signing_mode, busy, refreshing, privacy.store_tx_history,
+      privacy.hide_addresses, privacy.hide_balances]);
 
   useEffect(() => {
     setWalletName(loadWalletName(status?.address));

@@ -135,6 +135,7 @@ function desktopNames(releaseVersion) {
       `hacash-wallet-desktop-v${releaseVersion}-x64-setup.exe`,
       `hacash-wallet-desktop-v${releaseVersion}-x64.msi`,
       `hacash-wallet-desktop-v${releaseVersion}-x64-portable.exe`,
+      `hacash-wallet-desktop-v${releaseVersion}-x64-full-setup.exe`,
     ],
     linux: [
       `hacash-wallet-desktop-v${releaseVersion}-x64.deb`,
@@ -158,11 +159,13 @@ function stageDesktop(platform, outputDirectory) {
   prepareOutput(outputDirectory);
 
   if (platform === "windows") {
-    const setup = requireSingle(
-      join(TARGET, "bundle", "nsis"),
-      (path) => path.toLowerCase().endsWith("-setup.exe") && basename(path).includes(releaseVersion),
-      "Windows NSIS installer",
-    );
+    // Both Tauri invocations reuse a single NSIS output path. Stage from the
+    // separately captured editions, never from whichever build ran last.
+    const edition = (name) => join(ROOT, "target", "hpay-windows",
+      `HPAY-${releaseVersion}-Windows-x64-${name}-setup.exe`);
+    const setup = edition("Light");
+    const full = edition("Full");
+    if (sha256(setup) === sha256(full)) fail("Light and Full installers are identical");
     const msi = requireSingle(
       join(TARGET, "bundle", "msi"),
       (path) => path.toLowerCase().endsWith(".msi") && basename(path).includes(releaseVersion),
@@ -170,7 +173,7 @@ function stageDesktop(platform, outputDirectory) {
     );
     const portable = join(TARGET, "hacash-wallet.exe");
     if (!existsSync(portable)) fail(`Windows portable executable is missing: ${portable}`);
-    [setup, msi, portable].forEach((source, index) => copyExclusive(source, join(outputDirectory, names[index])));
+    [setup, msi, portable, full].forEach((source, index) => copyExclusive(source, join(outputDirectory, names[index])));
   } else {
     const deb = requireSingle(
       join(TARGET, "bundle", "deb"),
@@ -209,6 +212,9 @@ function verifyDesktop(directory) {
   const names = [...namesByPlatform.windows, ...namesByPlatform.linux];
   requireExactFiles(directory, names);
   for (const name of names) verifyDesktopFile(join(directory, name), name);
+  if (sha256(join(directory, namesByPlatform.windows[0])) === sha256(join(directory, namesByPlatform.windows[3]))) {
+    fail("Light and Full installers are identical");
+  }
   const sumsName = `SHA256SUMS-v${releaseVersion}-desktop.txt`;
   const sums = [...names].sort().map((name) => `${sha256(join(directory, name))}  ${name}`).join("\n") + "\n";
   writeFileSync(join(directory, sumsName), sums, { encoding: "ascii", flag: "wx" });

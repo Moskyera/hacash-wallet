@@ -279,6 +279,23 @@ export function installPreviewIpc(): void {
       if (command === "wallet_node_supervisor_start") running = true;
       if (command === "wallet_node_supervisor_stop") running = false;
       if (command.startsWith("wallet_node_supervisor_")) return previewNode(running);
+      // Development-only readings let the preview exercise all three ranges.
+      if (command === "wallet_portfolio_samples") {
+        const now = Date.now();
+        return Array.from({ length: 30 * 144 }, (_, i) => {
+          const ago = 30 * 144 - i - 1;
+          return {
+            at_ms: now - ago * 600_000,
+            hac: HAC_BALANCE - (Math.floor(ago / 19) * 112 + Math.round(640 * Math.sin(ago / 19))),
+            hacd: HACD_COUNT - Math.floor(ago / 900),
+            btc_sat: BTC_WALLET_SATOSHI,
+          };
+        });
+      }
+      if (command === "wallet_update_privacy_settings") {
+        RESPONSES.wallet_status = { ...(RESPONSES.wallet_status as object), privacy: args?.privacy };
+        return;
+      }
       if (command === "wallet_update_settings") {
         const settings = args?.settings as { node_url: string };
         RESPONSES.wallet_get_settings = settings;

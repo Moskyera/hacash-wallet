@@ -200,7 +200,7 @@ async fn read_async_node_body(mut response: reqwest::Response, url: &str) -> Wal
     Ok(body)
 }
 
-async fn http_get_json<T>(url: String) -> WalletResult<T>
+pub(crate) async fn http_get_json<T>(url: String) -> WalletResult<T>
 where
     T: DeserializeOwned + Send + 'static,
 {

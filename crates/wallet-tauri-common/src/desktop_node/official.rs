@@ -183,42 +183,121 @@ enable = false
 }
 
 const VERIFY_ERROR: &str = "HPAY cannot verify the automatic full node";
+const PICK_ERROR: &str = "The selected full node has changed or has no saved SHA-256 approval. Verify its source and select it again to approve this file.";
 
-fn check_pin(path: &Path, pin: Option<&str>) -> Result<(), String> {
+// Hold the open handle through process creation. On Windows this denies
+// writes and deletes between hashing the candidate and invoking it.
+fn read_digest(path: &Path) -> Result<(fs::File, String), String> {
     use std::io::Read;
+    if !path.is_absolute() {
+        return Err("Choose an absolute path to the Hacash fullnode executable.".into());
+    }
+    if !path.is_file() {
+        return Err("nothing is at this path".into());
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(1);
+    }
+    let mut file = options
+        .open(path)
+        .map_err(|e| format!("Cannot read full node. {e}"))?;
+    let mut hash = Sha256::new();
+    let mut block = [0u8; 32 * 1024];
+    loop {
+        let n = file
+            .read(&mut block)
+            .map_err(|e| format!("Cannot hash full node. {e}"))?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&block[..n]);
+    }
+    Ok((file, hex::encode(hash.finalize())))
+}
+
+fn check_pin(path: &Path, pin: Option<&str>) -> Result<fs::File, String> {
     let Some(pin) = pin.filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
     else {
         return Err(format!(
             "{VERIFY_ERROR} because this build has no valid SHA-256 pin. Install the matching HPAY package."
         ));
     };
-    let mut hash = Sha256::new();
-    let mut file = fs::File::open(path).map_err(|e| format!("{VERIFY_ERROR}. {e}"))?;
-    let mut block = [0u8; 32 * 1024];
-    loop {
-        let n = file
-            .read(&mut block)
-            .map_err(|e| format!("{VERIFY_ERROR}. {e}"))?;
-        if n == 0 {
-            break;
-        }
-        hash.update(&block[..n]);
-    }
-    if !hex::encode(hash.finalize()).eq_ignore_ascii_case(pin) {
+    let (guard, digest) = read_digest(path).map_err(|e| format!("{VERIFY_ERROR}. {e}"))?;
+    if !digest.eq_ignore_ascii_case(pin) {
         return Err(format!(
             "{VERIFY_ERROR}. Its SHA-256 digest differs from the one built into HPAY. Reinstall the matching package."
         ));
     }
-    Ok(())
+    Ok(guard)
 }
 
-pub(super) fn verify_automatic_binary(source: NodeBinarySource, path: &Path) -> Result<(), String> {
-    if source == NodeBinarySource::Picked {
-        // Explicit choice via the desktop command is a separate trust decision.
-        return Ok(());
+#[derive(Serialize, Deserialize)]
+struct PickApproval {
+    path: PathBuf,
+    sha256: String,
+}
+
+fn approval_file() -> PathBuf {
+    node_state_dir().join("approved-pick.json")
+}
+
+fn save_approval(record: &Path, choice: &PickApproval) -> Result<(), String> {
+    let bytes = serde_json::to_vec(choice).map_err(|e| e.to_string())?;
+    hacash_wallet_core::paths::secure_write(record, &bytes)
+        .map_err(|e| format!("Cannot save the selected full node's SHA-256 approval. {e}"))
+}
+
+/// Only an explicit user choice may enroll an executable. Loading a saved
+/// path, checking status and starting the node never create an approval.
+pub fn approve_picked_binary(path: &Path) -> Result<(), String> {
+    let (_guard, sha256) = read_digest(path)?;
+    probe_node_binary(path)?;
+    #[cfg(not(windows))]
+    if read_digest(path)?.1 != sha256 {
+        return Err(PICK_ERROR.into());
     }
+    save_approval(
+        &approval_file(),
+        &PickApproval {
+            path: path.into(),
+            sha256,
+        },
+    )
+}
+
+pub(crate) fn forget_picked_binary() -> Result<(), String> {
+    match fs::remove_file(approval_file()) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("Cannot clear the full node approval. {e}")),
+    }
+}
+
+fn check_pick(path: &Path, record: &Path) -> Result<fs::File, String> {
+    let approval: PickApproval = fs::read(record)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .ok_or(PICK_ERROR)?;
+    if approval.path != path {
+        return Err(PICK_ERROR.into());
+    }
+    let (guard, digest) = read_digest(path)?;
+    if digest != approval.sha256 {
+        return Err(PICK_ERROR.into());
+    }
+    Ok(guard)
+}
+
+pub(super) fn verify_binary(source: NodeBinarySource, path: &Path) -> Result<fs::File, String> {
     if !path.is_file() {
         return Err("nothing is at this path".into());
+    }
+    if source == NodeBinarySource::Picked {
+        return check_pick(path, &approval_file());
     }
     check_pin(path, option_env!("HPAY_FULLNODE_SHA256"))
 }
@@ -488,6 +567,33 @@ mod tests {
         assert_eq!(fs::read_to_string(&cfg.path).unwrap(), edited);
         cfg.plan.data_dir = temp.path().join("bad\n[server]");
         assert!(cfg.render().is_err());
+    }
+
+    #[test]
+    fn manual_picks_require_the_same_path_and_bytes_before_any_probe() {
+        let temp = tempfile::tempdir().unwrap();
+        let record = temp.path().join("node/approval.json");
+        let exe = temp.path().join("node.exe");
+        let copy = temp.path().join("copy.exe");
+        fs::write(&exe, b"inert fixture").unwrap();
+        fs::copy(&exe, &copy).unwrap();
+        assert!(check_pick(&exe, &record).is_err());
+        let pick = PickApproval {
+            path: exe.clone(),
+            sha256: read_digest(&exe).unwrap().1,
+        };
+        save_approval(&record, &pick).unwrap();
+        assert!(check_pick(&exe, &record).is_ok());
+        assert!(check_pick(&copy, &record).is_err());
+        #[cfg(windows)]
+        {
+            let _guard = check_pick(&exe, &record).unwrap();
+            assert!(fs::write(&exe, b"blocked").is_err());
+        }
+        fs::write(&exe, b"changed").unwrap();
+        assert!(check_pick(&exe, &record).is_err());
+        fs::write(&record, b"truncated").unwrap();
+        assert!(check_pick(&exe, &record).is_err());
     }
 
     #[test]

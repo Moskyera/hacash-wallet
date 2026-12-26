@@ -4,6 +4,8 @@ import { canOpenTxInExplorer } from "../explorer";
 import { maskAddress, maskHash } from "../privacy";
 import { formatTxAmount } from "../husd";
 import { openTxInExplorer } from "../txHistory";
+import ChainHistory from "../components/ChainHistory";
+import { useLocale } from "../locale";
 
 type Props = {
   txHistory: TxRecord[];
@@ -20,9 +22,12 @@ function railLabel(rail: string): string {
 }
 
 export default function HistoryScreen({ txHistory, networkMode, hideAddresses, hideBalances, onNotify }: Props) {
+  const el=useLocale().locale==="el";
   return (
     <section className="panel panel-wide">
-      <h2>Transaction history</h2>
+      <h2>{el?"Ιστορικό συναλλαγών":"Transaction history"}</h2>
+      <ChainHistory key={String(networkMode)+hideBalances+hideAddresses} hidden={hideBalances} privateAddress={hideAddresses} />
+      <h3>{el?"Τοπικό ιστορικό πορτοφολιού":"Local wallet activity"}</h3>
       {txHistory.length === 0 ? (
         <p className="muted">No transactions recorded yet.</p>
       ) : (

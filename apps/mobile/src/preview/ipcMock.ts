@@ -65,7 +65,7 @@ const RESPONSES: Record<string, unknown> = {
     hacd_names: ["MZTKAA", "XPQRSB", "HHJKLC"],
     btc_wallet_satoshi: BTC_WALLET_SATOSHI,
     btc_channel_satoshi: 0,
-    native_assets: [],
+    native_assets: [{ serial: "1027", amount: "42500125" }],
   },
 
   wallet_fetch_asset_prices: {
@@ -75,6 +75,14 @@ const RESPONSES: Record<string, unknown> = {
     source: "coingecko",
     stale: false,
     observed_at_utc: "2026-08-10T12:04:00Z",
+  },
+
+  wallet_chain_history: {
+    upper: 633219, lower: 633200, next: null,
+    transfers: [{
+      flow: "received", height: 633216, time: 1786286700, tx: "b".repeat(64),
+      peer: "1MzNY1oA3kfgYi75zquj3SRUPYztzXHzK9", quantity: "12.5", asset: "HUSD #1027",
+    }],
   },
 
   wallet_tx_history: [
@@ -110,11 +118,14 @@ const RESPONSES: Record<string, unknown> = {
     },
     {
       tx_hash: "d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3",
-      rail: "l1",
+      rail: "L1OnChain",
       from: ADDRESS,
       to: "1LsQXhqCSocLmn1BFCoemvHfrJmvUZmvUZ",
-      amount_mei: 500,
-      summary: "HIP-20 transfer, 500 USDT",
+      amount_mei: 0,
+      asset_serial: "1027",
+      asset_amount: "12500000",
+      network_mode: "mainnet",
+      summary: "Send 12.5 HUSD · #1027",
       timestamp: "2026-08-09 18:33",
       status: "pending",
     },
@@ -127,6 +138,8 @@ const RESPONSES: Record<string, unknown> = {
 
   wallet_get_settings: {
     node_url: "https://node.hacash.org",
+    network_mode: "mainnet",
+    biometric_send_enabled: true,
     fallback_urls: [],
     auto_failover: true,
   },

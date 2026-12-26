@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useDesktopUpdateNotice } from "./components/AppUpdateSection";
 import WalletLogo from "./components/WalletLogo";
 import { useToast } from "./hooks/useToast";
 import { useLocale } from "./locale";
+import { DesktopCopyProvider, useDesktopText } from "./desktopCopy";
 import { useDesktopWallet } from "./hooks/useDesktopWallet";
 import { useHacSend } from "./hooks/useHacSend";
 import DappApprovalPanel from "./components/DappApprovalPanel";
@@ -28,25 +30,12 @@ import "./quantum.css";
  * the wording that changes what someone does, above all the two screens that
  * are not safe to treat like the rest of the wallet.
  */
-/**
- * Screens labelled here instead of through the message catalogue, because they
- * have no key in it. A key present in only some locale files renders as the raw
- * key in the rest, so a screen without one is named here rather than half
- * translated. `messages` is deliberately not in this map: `nav.messages` is
- * already defined in all thirteen locale files, so hard-coding English here put
- * one English word into an otherwise translated sidebar.
- */
-const LOCAL_SCREEN_LABELS: Partial<Record<Screen, string>> = {
-  workspace: "Dual Workspace",
-  fullnode: "Full Node",
-};
-
-const SCREEN_SUBTITLES: Partial<Record<Screen, string>> = {
-  fastpay: "Hacash L2 channel payments",
-  messages: "Needs a relay both wallets can reach",
-  quantum: "Experimental lab, not for mainnet",
-  airgap: "Offline transaction signing",
-  advanced: "Node-gated protocol tools",
+const SCREEN_SUBTITLES: Partial<Record<Screen, [string, string]>> = {
+  fastpay: ["Hacash L2 channel payments", "Πληρωμές μέσω καναλιών L2 του Hacash"],
+  messages: ["Needs a relay both wallets can reach", "Απαιτείται αναμεταδότης προσβάσιμος και στα δύο πορτοφόλια"],
+  quantum: ["Experimental lab, not for mainnet", "Πειραματικό περιβάλλον εκτός κύριου δικτύου"],
+  airgap: ["Offline transaction signing", "Υπογραφή συναλλαγών εκτός σύνδεσης"],
+  advanced: ["Node-gated protocol tools", "Εργαλεία πρωτοκόλλου με απαιτήσεις κόμβου"],
 };
 
 function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
@@ -55,8 +44,14 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
   const [privacyShield, setPrivacyShield] = useState(false);
   const { toast, showToast } = useToast();
   const { t } = useLocale();
+  const tr = useDesktopText();
+  const [showTools, setShowTools] = useState(false);
+  const localLabel = (id: Screen) => id === "fullnode" ? tr("Full Node", "Πλήρης κόμβος")
+    : id === "workspace" ? tr("Dual Workspace", "Διπλή προβολή") : t(`nav.${id}`);
 
   const wallet = useDesktopWallet(showToast, screen, setScreen);
+  useDesktopUpdateNotice(Boolean(wallet.status && !wallet.status.locked &&
+    wallet.status.hardware_signing_mode !== "airgap_only"), wallet.onInfo);
 
   // First-run intent only. Opening the monitor never launches a process or
   // changes the wallet endpoint without a separate, explicit action.
@@ -167,6 +162,7 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
       settings: wallet.settings,
       assets: wallet.assets,
       assetTrends: wallet.assetTrends,
+      portfolio: wallet.portfolio,
       fastPayDetail: wallet.fastPayDetail,
       channelInfo: wallet.channelInfo,
       hubHealth: wallet.hubHealth,
@@ -201,6 +197,7 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
       wallet.settings,
       wallet.assets,
       wallet.assetTrends,
+      wallet.portfolio,
       wallet.fastPayDetail,
       wallet.channelInfo,
       wallet.hubHealth,
@@ -317,8 +314,9 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
 
   const isAuthScreen = screen === "welcome" || screen === "unlock";
   const screenTitle =
-    screen === "home" ? "My Wallet" : (LOCAL_SCREEN_LABELS[screen] ?? t(`nav.${screen}`));
-  const screenSubtitle = SCREEN_SUBTITLES[screen];
+    screen === "home" ? tr("My Wallet", "Το πορτοφόλι μου") : localLabel(screen);
+  const subtitle = SCREEN_SUBTITLES[screen];
+  const screenSubtitle = subtitle && tr(...subtitle);
   // "On" if any privacy control is doing something, so the chip never claims
   // protection the wallet is not actually applying.
   const privacyOn = Boolean(
@@ -336,12 +334,12 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
         </div>
       )}
       {isAuthScreen && (
-        <div className="auth-space-switcher wallet-space-switcher" role="group" aria-label="Wallet space">
+        <div className="auth-space-switcher wallet-space-switcher" role="group" aria-label={tr("Wallet space", "Χώρος πορτοφολιού")}>
           <button type="button" className="active" aria-current="page">
-            My Wallet
+            {tr("My Wallet", "Το πορτοφόλι μου")}
           </button>
           <button type="button" onClick={() => void handleOpenAgent()}>
-            AI Agent Wallet
+            {tr("AI Agent Wallet", "Πορτοφόλι AI")}
           </button>
         </div>
       )}
@@ -351,19 +349,19 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
           <WalletLogo size="sm" />
           <div className="brand-copy">
             <strong>HPAY Wallet</strong>
-            <span>Powered by Hacash</span>
+            <span>{tr("Powered by Hacash", "Με το δίκτυο Hacash")}</span>
           </div>
         </div>
-        <div className="wallet-space-switcher" role="group" aria-label="Wallet space">
+        <div className="wallet-space-switcher" role="group" aria-label={tr("Wallet space", "Χώρος πορτοφολιού")}>
           <button type="button" className="active" aria-current="page">
-            My Wallet
+            {tr("My Wallet", "Το πορτοφόλι μου")}
           </button>
           <button type="button" onClick={() => void handleOpenAgent()}>
-            AI Agent Wallet
+            {tr("AI Agent Wallet", "Πορτοφόλι AI")}
           </button>
         </div>
         {wallet.status && !wallet.status.locked && (
-          <nav>
+          <nav aria-label={t("nav.mainLabel")}>
             {/*
               The group heading text is gone and a hairline takes its place.
               Three uppercase labels cost three rows and told nobody anything
@@ -373,7 +371,13 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
             */}
             {NAV_GROUPS.map((group) => (
               <div className="nav-group" key={group.id}>
-                {group.items.map((item) => (
+                {group.id === "tools" && (
+                  <button type="button" className="tools-toggle" aria-expanded={showTools} onClick={() => setShowTools(!showTools)}>
+                    <span className="nav-item-mark" aria-hidden>{showTools ? "−" : "+"}</span>
+                    <span className="nav-item-label">{tr("More tools", "Εργαλεία")}</span>
+                  </button>
+                )}
+                {(group.id !== "tools" || showTools) && group.items.map((item) => (
                   <button
                     key={item.id}
                     type="button"
@@ -392,11 +396,11 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
                       in only one of them renders as the raw key in the other six.
                     */}
                     <span className="nav-item-label">
-                      {LOCAL_SCREEN_LABELS[item.id] ?? t(`nav.${item.id}`)}
+                      {localLabel(item.id)}
                     </span>
                     {item.id === "fastpay" && (
                       <span className={`nav-fp-badge ${fastPayReady ? "nav-fp-on" : "nav-fp-off"}`}>
-                        {fastPayNavHint(fastPayState ?? "no_provider")}
+                        {tr(fastPayNavHint(fastPayState ?? "no_provider"), fastPayReady ? "ΕΝΕΡΓΟ" : "ΑΝΕΝΕΡΓΟ")}
                       </span>
                     )}
                   </button>
@@ -410,7 +414,7 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
             <strong>HPAY Wallet</strong>
             <span>
               <i className={wallet.status && !wallet.status.locked ? "on" : ""} aria-hidden />
-              {WALLET_VERSION} &middot; Desktop
+              {WALLET_VERSION} &middot; {tr("Desktop", "Υπολογιστής")}
             </span>
           </div>
           {wallet.status?.node_url && (
@@ -422,14 +426,19 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
                 className={`chip ${fastPayReady ? "chip-accent" : fastPayNeedsSetup ? "chip-ok" : ""}`}
                 title={wallet.fastPayDetail?.message ?? wallet.status.fast_pay_message}
               >
-                {fastPayChipLabel(fastPayState ?? "no_provider")}
+                {tr(fastPayChipLabel(fastPayState ?? "no_provider"), "Fast Pay · " + (
+                  fastPayReady ? "Ενεργό" : fastPayNeedsSetup ? "Ρύθμιση"
+                    : fastPayState === "checking" ? "Έλεγχος"
+                    : fastPayState === "hub_unreachable" ? "Εκτός σύνδεσης"
+                    : fastPayState === "provider_incompatible" ? "Μη διαθέσιμο" : "Ανενεργό"
+                ))}
               </span>
               {wallet.status.webauthn_enabled && (
                 <span className="chip chip-accent">WebAuthn</span>
               )}
-              {wallet.status.watch_only && <span className="chip">Watch-only</span>}
+              {wallet.status.watch_only && <span className="chip">{tr("Watch-only", "Μόνο προβολή")}</span>}
               {(wallet.privacy.hide_balances || wallet.privacy.hide_addresses) && (
-                <span className="chip chip-accent">Privacy on</span>
+                <span className="chip chip-accent">{tr("Privacy on", "Απόρρητο ενεργό")}</span>
               )}
               {wallet.dustWhisper.enabled && (
                 <span
@@ -444,10 +453,10 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
                 </span>
               )}
               {wallet.status.hardware_signing_mode === "webauthn_gate" && (
-                <span className="chip chip-accent">2FA gate</span>
+                <span className="chip chip-accent">{tr("2FA gate", "Έλεγχος 2FA")}</span>
               )}
               {wallet.status.hardware_signing_mode === "airgap_only" && (
-                <span className="chip chip-accent">Cold Vault</span>
+                <span className="chip chip-accent">{tr("Cold Vault", "Εκτός σύνδεσης")}</span>
               )}
               {wallet.status.legacy_key_derivation != null && (
                 <span
@@ -459,7 +468,7 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
               )}
               {wallet.status.seconds_until_lock != null && (
                 <span className="chip">
-                  Lock {formatCountdown(wallet.status.seconds_until_lock)}
+                  {tr("Lock", "Κλείδωμα")} {formatCountdown(wallet.status.seconds_until_lock)}
                 </span>
               )}
             </div>
@@ -483,27 +492,27 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
                   <path d="M4 7h16v13H4zM8 4h8" />
                   <circle cx="12" cy="13" r="2.4" />
                 </svg>
-                My Wallet
+                {tr("My Wallet", "Το πορτοφόλι μου")}
               </span>
               <h1>{screenTitle}</h1>
               {screenSubtitle ? <p>{screenSubtitle}</p> : null}
             </div>
             <div className="desktop-topbar-status">
               <span className={`desktop-topbar-pill${wallet.status?.network_mode === "testnet" ? " testnet" : " ready"}`}>
-                {wallet.status?.network_mode === "testnet" ? "Testnet" : "Mainnet"}
+                {wallet.status?.network_mode === "testnet" ? tr("Testnet", "Δοκιμαστικό δίκτυο") : tr("Mainnet", "Κύριο δίκτυο")}
               </span>
               <button
                 type="button"
                 className="desktop-topbar-pill node-route-button"
-                title="View the wallet connection and local node"
+                title={tr("View the wallet connection and local node", "Προβολή σύνδεσης και τοπικού κόμβου")}
                 onClick={() => setScreen("fullnode")}
               >
-                {walletNodeLabel(wallet.status?.node_url)}
+                {walletNodeLabel(wallet.status?.node_url, tr)}
               </button>
               <span className={`desktop-topbar-pill${privacyOn ? " ready" : ""}`}>
-                {wallet.privacy.hide_balances ? "Balances hidden"
-                  : wallet.privacy.hide_addresses ? "Addresses hidden"
-                  : wallet.privacy.screen_privacy ? "Screen privacy" : "Privacy standard"}
+                {wallet.privacy.hide_balances ? tr("Balances hidden", "Κρυφά υπόλοιπα")
+                  : wallet.privacy.hide_addresses ? tr("Addresses hidden", "Κρυφές διευθύνσεις")
+                  : wallet.privacy.screen_privacy ? tr("Screen privacy", "Προστασία οθόνης") : tr("Privacy standard", "Τυπικό απόρρητο")}
               </span>
             </div>
             <div className="desktop-topbar-actions">
@@ -514,14 +523,14 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
               ) : null}
               {wallet.status?.address ? (
                 <button type="button" className="desktop-topbar-button" onClick={() => void wallet.handleCopyAddress()}>
-                  Copy
+                  {tr("Copy", "Αντιγραφή")}
                 </button>
               ) : null}
               <button type="button" className="desktop-topbar-button" onClick={() => setScreen("privacy")}>
-                Privacy
+                {tr("Privacy", "Απόρρητο")}
               </button>
               <button type="button" className="desktop-topbar-button" onClick={handleLock}>
-                Lock
+                {tr("Lock", "Κλείδωμα")}
               </button>
             </div>
           </header>
@@ -585,25 +594,26 @@ function PersonalWalletApp({ onOpenAgent }: { onOpenAgent: () => void }) {
 type WalletSpace = "personal" | "agent";
 
 function WalletSpaceWelcome({ onSelect }: { onSelect: (space: WalletSpace) => void }) {
+  const tr = useDesktopText();
   return (
     <main className="space-welcome">
       <section className="space-welcome-card">
         <WalletLogo size="lg" />
-        <span className="agent-eyebrow">Independent wallet spaces</span>
-        <h1>Welcome to HPAY Wallet</h1>
-        <p>Choose the wallet space you want to open. You can enable or open the other space later.</p>
+        <span className="agent-eyebrow">{tr("Independent wallet spaces", "Ξεχωριστοί χώροι πορτοφολιών")}</span>
+        <h1>{tr("Welcome to HPAY Wallet", "Καλώς ήρθες στο HPAY Wallet")}</h1>
+        <p>{tr("Choose the wallet space you want to open. You can enable or open the other space later.", "Επίλεξε ποιο πορτοφόλι θα ανοίξεις. Μπορείς να ενεργοποιήσεις και το άλλο αργότερα.")}</p>
         <div className="space-choice-grid">
           <button type="button" onClick={() => onSelect("personal")}>
-            <strong>My Wallet</strong>
-            <span>Manage HAC, HACD, HUSD and BTC with a public or local node.</span>
+            <strong>{tr("My Wallet", "Το πορτοφόλι μου")}</strong>
+            <span>{tr("Manage HAC, HACD, HUSD and BTC with a public or local node.", "Διαχείριση HAC, HACD, HUSD και BTC με δημόσιο ή τοπικό κόμβο.")}</span>
           </button>
           <button type="button" onClick={() => onSelect("agent")}>
-            <strong>AI Agent Wallet</strong>
-            <span>Create an independent limited wallet for approved local AI services.</span>
+            <strong>{tr("AI Agent Wallet", "Πορτοφόλι AI")}</strong>
+            <span>{tr("Create an independent limited wallet for approved local AI services.", "Δημιουργία ξεχωριστού πορτοφολιού με όρια για εγκεκριμένες τοπικές υπηρεσίες AI.")}</span>
           </button>
         </div>
         <p className="space-security-note">
-          The two spaces use different addresses, private keys, vaults and unlock sessions.
+          {tr("The two spaces use different addresses, private keys, vaults and unlock sessions.", "Κάθε χώρος έχει δικές του διευθύνσεις, ιδιωτικά κλειδιά, ασφαλή αποθήκευση και συνεδρίες ξεκλειδώματος.")}
         </p>
       </section>
     </main>
@@ -611,6 +621,10 @@ function WalletSpaceWelcome({ onSelect }: { onSelect: (space: WalletSpace) => vo
 }
 
 export default function App() {
+  return <DesktopCopyProvider><WalletSpaces /></DesktopCopyProvider>;
+}
+
+function WalletSpaces() {
   const [walletSpace, setWalletSpace] = useState<WalletSpace | null>(() => {
     try {
       const saved = window.localStorage.getItem("hpay.wallet-space.v1");

@@ -481,6 +481,94 @@ pub(crate) fn preview(raw: &str) -> BackupResult<BackupPreview> {
     })
 }
 
+// Reuse the full restore parser, including the authenticated manifest, vault
+// identity, and optional files. Never apply the plan during a recovery check.
+fn check_recovery(raw: &str, passphrase: &str, expected: &str) -> BackupResult<()> {
+    let payload = decrypt_payload(raw.trim(), passphrase)?;
+    let plan = plan_from_full_payload(&payload, passphrase)?;
+    if plan.address != expected {
+        return Err(BackupError::new("Backup belongs to another wallet"));
+    }
+    Ok(())
+}
+
+pub(super) fn recovery_time() -> BackupResult<Option<u64>> {
+    let file = paths::recovery_copy_path();
+    let info = match fs::symlink_metadata(&file) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(BackupError::io("inspect recovery copy", e)),
+        Ok(info) => info,
+    };
+    if !info.is_file() || info.len() > MAX_BACKUP_ENVELOPE_BYTES as u64 {
+        return Err(BackupError::new("Invalid recovery file"));
+    }
+    Ok(Some(
+        info.modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |t| t.as_secs()),
+    ))
+}
+
+pub(super) fn recovery_action(
+    service: &mut WalletService,
+    pass: &str,
+    action: &str,
+) -> BackupResult<Option<u64>> {
+    let status = service.status();
+    if status.locked
+        || status.watch_only
+        || service.get_settings().hardware_signing_mode == "airgap_only"
+    {
+        return Err(BackupError::new(
+            "An unlocked online signing wallet is required",
+        ));
+    }
+    let address = status
+        .address
+        .ok_or_else(|| BackupError::new("Wallet locked"))?;
+    let file = paths::recovery_copy_path();
+    let last = recovery_time()?;
+    if action == "status" {
+        return Ok(last);
+    }
+    if action == "refresh"
+        && last.is_none_or(|t| unix_now().unwrap_or_default().saturating_sub(t) < 86_400)
+    {
+        return Ok(last);
+    }
+    if !matches!(action, "save" | "verify" | "disable" | "refresh") {
+        return Err(BackupError::new("Unknown recovery action"));
+    }
+    validate_wallet_root(&paths::wallet_data_root())?;
+    if matches!(action, "verify" | "disable") {
+        service
+            .verify_wallet_passphrase(pass)
+            .map_err(|e| BackupError::new(e.to_string()))?;
+    }
+    if action == "disable" {
+        if last.is_some() {
+            fs::remove_file(file).map_err(|e| BackupError::io("remove recovery copy", e))?;
+        }
+        return Ok(None);
+    }
+    if matches!(action, "verify" | "refresh") {
+        let bytes = read_optional_file(&file, MAX_BACKUP_ENVELOPE_BYTES, "recovery copy")?
+            .ok_or_else(|| BackupError::new("Recovery copy missing"))?;
+        let raw =
+            std::str::from_utf8(&bytes).map_err(|_| BackupError::new("Invalid recovery copy"))?;
+        check_recovery(raw, pass, &address)?;
+        if action == "verify" {
+            return Ok(last);
+        }
+    }
+    let raw = Zeroizing::new(export_bundle(service, pass)?);
+    check_recovery(&raw, pass, &address)?;
+    secure_write(&file, raw.as_bytes())
+        .map_err(|e| BackupError::io("save local recovery copy", e))?;
+    recovery_time()
+}
+
 pub(crate) fn restore(
     service: &mut WalletService,
     raw: &str,
@@ -1819,6 +1907,38 @@ mod tests {
     /// calls must survive a full export, wipe and restore, and the restored
     /// wallet must open with the same key. Everything below these two is covered
     /// by the tests above; this covers the seam.
+    #[test]
+    fn rolling_backup_checks_identity_and_does_not_replace_a_live_wallet() {
+        with_isolated_wallet_root(|| {
+            let mut s = WalletService::new(None, None).unwrap();
+            let address = s.create_wallet(TEST_PASS).unwrap();
+            if s.status().locked {
+                s.unlock(TEST_PASS).unwrap();
+            }
+            assert!(
+                recovery_action(&mut s, TEST_PASS, "refresh")
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                recovery_action(&mut s, TEST_PASS, "save")
+                    .unwrap()
+                    .is_some()
+            );
+            assert!(
+                recovery_action(&mut s, TEST_PASS, "verify")
+                    .unwrap()
+                    .is_some()
+            );
+            let raw = fs::read_to_string(paths::recovery_copy_path()).unwrap();
+            assert!(check_recovery(&raw, TEST_PASS, "different").is_err());
+            assert!(check_recovery(&raw[..raw.len() / 2], TEST_PASS, &address).is_err());
+            assert_eq!(s.status().address, Some(address));
+            assert_eq!(recovery_action(&mut s, TEST_PASS, "disable").unwrap(), None);
+            assert!(!paths::recovery_copy_path().exists());
+        });
+    }
+
     #[test]
     fn export_and_restore_round_trip_recovers_the_same_wallet() {
         with_isolated_wallet_root(|| {
