@@ -32,11 +32,19 @@ Normal HPAY Wallet L1 sends do not depend on this Hub and keep working when Fast
 
 ## Prerequisites
 
-1. A fully synchronized HPAY-compatible Hacash full node, normally at `http://127.0.0.1:8080`.
+1. The package's synchronized HPAY DB1 operator node at `http://127.0.0.1:8080`. Keep port 8080 private and available. Use a separate machine if another node must keep that port.
 2. A dedicated Hub wallet funded only with the liquidity required for the pilot.
 3. A persistent data directory on local encrypted storage.
 4. HTTPS termination in front of the Hub. Never expose the internal HTTP port directly to the internet.
-5. Open user-to-Hub channels. Either channel side is supported.
+5. Explicitly allowlisted users and their informed consent before opening any channel.
+
+## Dedicated mainnet DB1 node
+
+The Windows x64 and Linux x64 packages include Hacash 1.4.1 DB1 and the HPAY operator extension. Start `START-NODE.bat` or `./START-NODE.sh` first. The ordinary standalone, wallet and mining nodes lack the two operator routes. Keep all data directories separate. Never import DB8 storage into DB1. For an existing installation, preserve the signer, sealed state, associated files and keys together. See the [Windows](../scripts/hpay-fast-pay-hub/README-WINDOWS.md) and [Linux](../scripts/hpay-fast-pay-hub/README.md) checklists before upgrading.
+
+The extension reads the actual codec registry and canonical block one. It verifies mainnet identity, the head epoch, tip age, live peers and engine availability at the point of bound submission. It shares the upstream transaction parser, fee floor, size checks, pool admission and relay. The release builds from the revision in `.github/official-fullnode-revision` with the locked dependencies and the [operator sources](../scripts/hpay-fast-pay-hub/db1). Consensus and database formats stay unchanged.
+
+The release check runs HPAY's signed Type 2 open and cooperative close vectors in the DB1 in-memory simulator, including an action 14 balance adjustment. It also checks rejection on an empty offline database. These checks do not establish mainnet settlement or remove counterparty risk. Do not accept traffic until both preflight and the live Hub readiness report pass.
 
 ## Secrets
 
@@ -56,9 +64,9 @@ All three secret keys must be different. Never commit these values, upload them 
 cargo build -p l2-fast-pay-hub --features server --bin fast-pay-hub --release --locked
 ```
 
-## One-click Linux VPS package
+## Linux VPS package
 
-A `vX.Y.Z-hub` tag builds `hpay-fast-pay-hub-vX.Y.Z-linux-x64.tar.gz` through `.github/workflows/release-hub.yml`. The release contains the compiled binary, installer, hardened systemd unit and operator README. Verify the published SHA-256 file and GitHub provenance, extract the archive, then run `sudo ./install.sh`.
+A `vX.Y.Z-hub` tag builds `hpay-fast-pay-hub-vX.Y.Z-linux-x64.tar.gz` through `.github/workflows/release-hub.yml`. Verify the SHA-256 file and GitHub provenance. Run the node from an unprivileged account and wait for `python3 -I -B ./preflight.py probe` to succeed. Use a separate administrator-controlled copy for `sudo ./install.sh`.
 
 The installer verifies the local HPAY full node, creates independent journal and sealed-state keys, installs a dedicated service account and binds the Hub only to loopback. It refuses to overwrite an existing signer, journal key, state key or state. HTTPS reverse-proxy setup remains an explicit operator step because it requires the operator's own domain and certificate.
 

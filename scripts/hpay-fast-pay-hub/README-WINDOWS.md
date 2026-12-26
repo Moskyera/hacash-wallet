@@ -1,74 +1,57 @@
-# HPAY Fast Pay Hub — Windows x64
+# HPAY Fast Pay Hub for Windows x64
 
-This is the Hub the HPAY wallet talks to. Run it beside a synchronized
-HPAY-compatible Hacash full node.
+This package includes a dedicated Hacash mainnet DB1 operator node and a separate Fast Pay Hub. **Use only for a bounded, trusted pilot.** A Hub confirmation records coordinated L2 state. The Hub must cooperate to close a channel. This rail has no unilateral L1 exit, so an unavailable Hub can leave funds locked. Each wallet must explicitly accept this dependency.
 
-## The two ports, because this is the question everyone asks first
+Verify the archive against the published SHA-256 manifest and GitHub build provenance before running anything. Extract the entire package to one private, permanent local folder. Use a standard Windows account. Keep the two launchers, both executables, `hpay-db1.ini` and `preflight.ps1` together. Windows PowerShell 5.1 must be permitted to run the verified script by your local policy.
 
-| Program | Listens on | Calls |
-|---------|-----------|-------|
-| Hacash full node | `127.0.0.1:8080` | — |
-| Fast Pay Hub | `127.0.0.1:8790` | the node on `8080` |
+| Program | Listens on | Persistent data in the package folder |
+| --- | --- | --- |
+| `hpay-db1-node.exe` | `127.0.0.1:8080` | `hpay_hub_mainnet_db1\` |
+| `fast-pay-hub.exe` | `127.0.0.1:8790` | `hub-state.sealed.json` and associated journal files |
 
-They are different ports, so **both run on the same machine at the same time**.
-The `8080` in the Hub's own configuration is the node it reads from, not a port
-it takes.
+## 1. Start the operator node
 
-## Before you start
+Close any other program using port 8080. Open Command Prompt in the package folder and run `START-NODE.bat`. Leave this window running. The node connects to outbound peers, uses full validation and synchronous database writes, and keeps mining disabled. Its local API supplies the Hub-specific bound submission capability. Keep the packaged INI unchanged and separate from any wallet or miner database.
 
-- A synchronized HPAY-compatible Hacash full node on `127.0.0.1:8080`.
-  A fresh node takes minutes to hours to download the chain. Wait for it.
-- A **dedicated, low-balance** Hacash address for the Hub. Never the address
-  holding your savings: the Hub signs channel bills automatically.
-- Keep `fast-pay-hub.exe` and `START-HUB.bat` in the same folder.
-- The launcher checks required variable names without expanding their secret values and returns the Hub process exit code. The loopback health and readiness endpoints serve different purposes. Before allowing traffic, check both `/v1/health` and `/v1/readiness/mainnet` on port 8790 and review any failed checks.
-- Use the standalone HPAY-compatible operator node for the capability API. Keep its DB8 storage separate from the desktop wallet's bundled node.
-
-## Run it
-
-The Hub reads its address and its keys from the environment. Set them in the
-window you are about to start it from, so they are not written to a file:
+A first sync can take time. In a second Command Prompt in the package folder, run
 
 ```bat
-set HACASH_HUB_ADDRESS=your-dedicated-hub-address
-set HACASH_HUB_SECRET_HEX=...
-set HACASH_HUB_STATE_KEY_HEX=...
-set HACASH_HUB_JOURNAL_KEY_HEX=...
-START-HUB.bat
+powershell.exe -NoProfile -File .\preflight.ps1
 ```
 
-`START-HUB.bat` refuses to start and names any variable that is missing. It
-never prints a value and never stores one. Do not put these keys inside the
-`.bat` file — that puts them in a file, in your command history, and in every
-backup of both.
+Wait for the ready message. The probe checks `/query/capabilities`, DB1, mainnet block one and network identity, consecutive heights, a recent tip, at least one measured peer, transaction readiness and bound submission. If blocked, check your clock, outbound connectivity and whether the correct program owns port 8080.
 
-To check it is up, from the same machine:
+## 2. Configure and start the Hub
+
+Use a dedicated low-balance Hub address. The Hub signs channel bills automatically. Provision the following values for the private Hub process only, using your secure secret manager. Never enter private keys into a launcher, command history or shared file. Preserve the same keys across restarts.
+
+| Required variable | Value |
+| --- | --- |
+| `HACASH_HUB_ADDRESS` | Dedicated Hub address |
+| `HACASH_HUB_SECRET_HEX` | Corresponding signing key, 64 hex characters |
+| `HACASH_HUB_STATE_KEY_HEX` | Separate random 32-byte state key, hex encoded |
+| `HACASH_HUB_JOURNAL_KEY_HEX` | Separate random 32-byte journal key, hex encoded |
+| `HACASH_HUB_DEPLOYMENT_PROFILE` | `mainnet-bounded-pilot` |
+| `HACASH_HUB_MAINNET_ALLOWED_USERS` | One or more pilot addresses, comma-separated without spaces |
+| `HACASH_HUB_MAINNET_MAX_PAYMENT_HAC_ZHU` | Per-payment cap from 100,000 to 100,000,000 Zhu |
+| `HACASH_HUB_MAINNET_MAX_CHANNEL_FUNDING_HAC_ZHU` | Channel cap at least the payment cap, up to 1,000,000,000 Zhu |
+| `HACASH_HUB_MAINNET_MAX_AGGREGATE_TVL_HAC_ZHU` | Aggregate cap at least the channel cap, up to 10,000,000,000 Zhu |
+
+Enter caps as decimal digits without separators. One HAC equals 100,000,000 Zhu. Begin with small limits. Wallet fees are zero. The supplied node requires no API token.
+
+Run `START-HUB.bat` with those values in its process environment. The launcher reports missing names, verifies the explicit profile and limits, and checks node readiness before starting. Remove any custom listen or node URL overrides. Neither launcher generates keys.
+
+## 3. Check both endpoints
 
 ```bat
-curl http://127.0.0.1:8790/v1/health
+curl.exe --noproxy "*" http://127.0.0.1:8790/v1/health
+curl.exe --noproxy "*" http://127.0.0.1:8790/v1/readiness/mainnet
 ```
 
-## Do not open port 8790 to the internet
+Health confirms the process is responding. Keep traffic off until `payments_enabled` is true and the signer, authenticated storage, node, allowlist and caps are ready. Investigate failed checks. An independent rollback witness is absent by default. The separate trustless profile remains blocked pending an independent anchor and a unilateral L1 dispute path.
 
-Publish the Hub only through an HTTPS reverse proxy that terminates TLS and
-forwards to `127.0.0.1:8790`. The port itself must stay private, as must the
-node's `8080`.
+Keep ports 8080 and 8790 private. Publish only the Hub through an HTTPS reverse proxy. Forwarded client IPs are ignored by default. If you set `HACASH_HUB_TRUSTED_PROXY_IP`, use the proxy's exact socket IP and have it overwrite one `X-Real-IP` header.
 
-If you put a proxy in front of it, set `HACASH_HUB_TRUSTED_PROXY_IP` to that
-proxy's exact socket IP. Without it the Hub will not trust a forwarded
-client-address header, which is the safe default.
+## Restart and upgrade
 
-## What this pilot is, honestly
-
-Fast Pay here is **Hub-coordinated**, not unilaterally final on L1. A Hub
-confirmation is coordinated L2 state. A channel closes only if the Hub
-co-signs — this rail has no unilateral exit — so a Hub that stops answering
-leaves what is in a channel locked until it returns.
-
-It uses official Hacash ChannelPay bills and changes nothing about Hacash
-consensus. Do not describe it as trustless.
-
-## Verify what you downloaded
-
-Check the `SHA256SUMS-*.txt` file published beside the archive, and the GitHub
-build provenance attestation, before running anything.
+Start the node first and use the same local folder and protected keys on every restart. For an upgrade, drain traffic, stop the Hub and then stop the node cleanly. Make a secure offline backup of the complete Hub state and journal, and preserve the keys separately. Verify the new release and replace only the packaged programs, scripts, INI and documentation in place. Keep `hub-state.sealed.json`, all journal files and `hpay_hub_mainnet_db1\` intact. Never resume from an empty folder or restore older signing state over newer channel activity. Repeat both readiness checks before accepting traffic.

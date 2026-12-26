@@ -14,7 +14,7 @@ Modern, secure desktop wallet for Hacash with encrypted on-device keys, local si
 
 **Windows 1.1.2 requires manual installation.** The files have no Authenticode signature and may display an unknown publisher warning. Verify the SHA-256 manifest and GitHub build provenance before running them. The desktop updater ignores prereleases. If you already installed a trial with the same version number, use the official release download to upgrade manually.
 
-The default public API uses HTTP. Prefer your own synchronized local node or a trusted HTTPS endpoint. The 1.1.2 desktop builds exclude the experimental Agent mainnet pilot. The legacy Fast Pay Hub cannot use the DB1 API. Keep channels unfunded.
+The default public API uses HTTP. Prefer your own synchronized local node or a trusted HTTPS endpoint. The 1.1.2 desktop builds exclude the experimental Agent mainnet pilot. For ordinary payments use L1. The [Fast Pay Hub operator package](docs/HUB-OPERATOR.md) includes its own DB1 node. Only explicitly allowlisted users who accept a trusted operator can participate. Cooperative closing requires the operator, and funds can remain locked if it disappears.
 
 ## Desktop 1.1
 

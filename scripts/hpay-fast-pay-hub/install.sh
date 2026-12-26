@@ -15,7 +15,6 @@ STATE_DIR="/var/lib/hpay-fast-pay-hub"
 CONFIG_DIR="/etc/hpay-fast-pay-hub"
 ENV_FILE="${CONFIG_DIR}/hub.env"
 UNIT_FILE="/etc/systemd/system/hpay-fast-pay-hub.service"
-NODE_URL="http://127.0.0.1:8080"
 
 if [[ ! -f "${SCRIPT_DIR}/preflight.py" ]]; then
   echo "Missing preflight.py in the Hub package." >&2
@@ -29,7 +28,8 @@ if [[ ! -f "${SCRIPT_DIR}/hpay-fast-pay-hub.service" || ! -f "${SCRIPT_DIR}/READ
   echo "The release package is incomplete. Keep the binary, service unit, README, and installer together." >&2
   exit 1
 fi
-if [[ -e "${ENV_FILE}" || -e "${STATE_DIR}/hub-state.json" ]]; then
+if [[ -e "$CONFIG_DIR" || -L "$CONFIG_DIR" || -e "$STATE_DIR" || -L "$STATE_DIR" ||
+      -e "$UNIT_FILE" || -L "$UNIT_FILE" || -e "$INSTALL_DIR" || -L "$INSTALL_DIR" ]]; then
   echo "An HPAY Fast Pay Hub installation already exists." >&2
   echo "This installer will not replace its signer, journal key, or state." >&2
   echo "Back up /etc/hpay-fast-pay-hub and /var/lib/hpay-fast-pay-hub, then follow the documented upgrade procedure." >&2
@@ -85,16 +85,7 @@ if [[ ! "${AGGREGATE_TVL_CAP}" =~ ^[1-9][0-9]{0,10}$ ]] \
   exit 1
 fi
 
-check_node() {
-  local url="${NODE_URL}/query/capabilities"
-  local flags=(-q --noproxy "*" --fail --silent --show-error --max-time 10 --max-filesize 1048576)
-  if [[ -n "${NODE_TOKEN}" ]]; then
-    printf 'header = "x-api-token: %s"\n' "${NODE_TOKEN}" | curl "${flags[@]}" --config - "$url"
-  else
-    curl "${flags[@]}" "$url"
-  fi
-}
-if ! check_node | python3 -I "${SCRIPT_DIR}/preflight.py" node; then
+if ! HACASH_NODE_API_TOKEN="$NODE_TOKEN" python3 -I -B "$SCRIPT_DIR/preflight.py" probe; then
   echo "The local HPAY-compatible node is unavailable or not ready. No Hub files were installed." >&2
   exit 1
 fi
@@ -107,11 +98,12 @@ fi
 
 getent group hpayhub >/dev/null || groupadd --system hpayhub
 id hpayhub >/dev/null 2>&1 || useradd --system --gid hpayhub --home-dir "${STATE_DIR}" --shell /usr/sbin/nologin hpayhub
-install -d -o root -g root -m 0755 "${INSTALL_DIR}"
+mkdir -m 0755 -- "$INSTALL_DIR"
 install -d -o hpayhub -g hpayhub -m 0700 "${STATE_DIR}"
 install -d -o root -g hpayhub -m 0750 "${CONFIG_DIR}"
 install -o root -g root -m 0755 "${SOURCE_BINARY}" "${INSTALL_DIR}/fast-pay-hub"
 install -o root -g root -m 0644 "${SCRIPT_DIR}/README.md" "${INSTALL_DIR}/README.md"
+install -o root -g root -m 0644 "$SCRIPT_DIR/preflight.py" "$INSTALL_DIR/preflight.py"
 
 JOURNAL_KEY="$(openssl rand -hex 32)"
 STATE_KEY="$(openssl rand -hex 32)"
@@ -167,7 +159,8 @@ chown root:hpayhub "${TMP_ENV}"
 # docs/l2/RUNNING-A-WITNESS.md. It must not share a backup set with this Hub.
 ANCHOR
 } > "${TMP_ENV}"
-mv -f "${TMP_ENV}" "${ENV_FILE}"
+ln -T -- "$TMP_ENV" "$ENV_FILE"
+rm -- "$TMP_ENV"
 trap - EXIT
 unset NODE_TOKEN HUB_SECRET JOURNAL_KEY STATE_KEY
 unset HUB_SECRET JOURNAL_KEY STATE_KEY NODE_TOKEN ALLOWED_USERS PILOT_USERS AGGREGATE_TVL_CAP

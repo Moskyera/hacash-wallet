@@ -20,7 +20,7 @@ jobs:
   build-linux:
     name: Build and verify Linux x64 Hub package
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     outputs:
       release-version: ${{ steps.release-version.outputs.version }}
       package-name: ${{ steps.release-version.outputs.package-name }}
@@ -58,6 +58,21 @@ jobs:
       - name: Enforce Linux Hub mainnet Rust advisory policy
         run: node scripts/check-rust-advisories.mjs release linux-hub-mainnet
 
+      - name: Check out pinned Hacash mainnet DB1
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: hacash/fullnode
+          ref: a22f7622971c9f514d2798e6738b2d88303725c4
+          persist-credentials: false
+          path: upstream-db1
+
+      - name: Assemble pinned DB1 extension from the reviewed Hacash tree
+        shell: pwsh
+        run: |
+          python -B scripts/hpay-fast-pay-hub/db1/prepare.py upstream-db1 ../hub-db1
+          if ($LASTEXITCODE) { throw 'DB1 operator build preparation failed.' }
+          "HPAY_DB1_VECTORS_DIR=$((Resolve-Path ../hub-db1/simcore/tests).Path)" >> $env:GITHUB_ENV
+
       - name: Verify Hub source and installer
         shell: bash
         run: |
@@ -67,7 +82,20 @@ jobs:
           cargo test -p l2-fast-pay-hub --all-targets --all-features --locked -- --test-threads=1
           cargo test -p hacash-wallet-core --test official_hub_contract --locked -- --test-threads=1
           bash -n scripts/hpay-fast-pay-hub/install.sh
+          bash -n scripts/hpay-fast-pay-hub/START-NODE.sh
           python3 -B scripts/hpay-fast-pay-hub/test_preflight.py
+
+      - name: Check signed Hub transactions on DB1, build and test native operator API
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd ../hub-db1
+            cargo test --locked --release -p simcore --test db1_channels
+            cargo test --locked --release -p app --bin hpay-db1-node
+            cargo build --locked --release -p app --bin hpay-db1-node
+          )
+          python -B scripts/hpay-fast-pay-hub/db1/smoke.py ../hub-db1
 
       - name: Build Hub binary
         run: cargo build --release -p l2-fast-pay-hub --features server --bin fast-pay-hub --locked
@@ -79,6 +107,10 @@ jobs:
           stage="dist-release/${PACKAGE_NAME}"
           mkdir -p "$stage"
           install -m 0755 target/release/fast-pay-hub "$stage/fast-pay-hub"
+          install -m 0755 ../hub-db1/target/release/hpay-db1-node "$stage/hpay-db1-node"
+          install -m 0755 scripts/hpay-fast-pay-hub/START-NODE.sh "$stage/START-NODE.sh"
+          install -m 0644 scripts/hpay-fast-pay-hub/hpay-db1.ini "$stage/hpay-db1.ini"
+          file "$stage/hpay-db1-node" | grep -F "x86-64"
           install -m 0755 scripts/hpay-fast-pay-hub/install.sh "$stage/install.sh"
           install -m 0644 scripts/hpay-fast-pay-hub/preflight.py "$stage/preflight.py"
           install -m 0644 scripts/hpay-fast-pay-hub/hpay-fast-pay-hub.service "$stage/hpay-fast-pay-hub.service"
@@ -99,14 +131,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The wallet ships for Windows, and until now the only Hub anyone could
-  # download for it was Linux-only. A Windows owner had no Hub at all, which is
-  # why the download page ended up pointing at a different program that carries
-  # the same name and serves none of this wallet's routes.
   build-windows:
     name: Build and verify Windows x64 Hub package
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 90
     outputs:
       package-name: ${{ steps.release-version.outputs.package-name }}
     steps:
@@ -142,6 +170,25 @@ jobs:
       - name: Enforce Hub mainnet Rust advisory policy
         run: node scripts/check-rust-advisories.mjs release linux-hub-mainnet
 
+      - name: Check out pinned Hacash mainnet DB1
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          repository: hacash/fullnode
+          ref: a22f7622971c9f514d2798e6738b2d88303725c4
+          persist-credentials: false
+          path: upstream-db1
+
+      - name: Assemble pinned DB1 extension from the reviewed Hacash tree
+        shell: pwsh
+        run: |
+          python -B scripts/hpay-fast-pay-hub/db1/prepare.py upstream-db1 ../hub-db1
+          if ($LASTEXITCODE) { throw 'DB1 operator build preparation failed.' }
+          "HPAY_DB1_VECTORS_DIR=$((Resolve-Path ../hub-db1/simcore/tests).Path)" >> $env:GITHUB_ENV
+
+      - name: Check Windows operator launchers
+        shell: powershell
+        run: ./scripts/hpay-fast-pay-hub/test_preflight.ps1
+
       - name: Verify Hub source
         shell: bash
         run: |
@@ -149,6 +196,18 @@ jobs:
           cargo fmt -p l2-fast-pay-hub -- --check
           cargo clippy -p l2-fast-pay-hub --all-targets --all-features --locked -- -D warnings
           cargo test -p l2-fast-pay-hub --all-targets --all-features --locked -- --test-threads=1
+
+      - name: Check signed Hub transactions on DB1, build and test native operator API
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd ../hub-db1
+            cargo test --locked --release -p simcore --test db1_channels
+            cargo test --locked --release -p app --bin hpay-db1-node
+            cargo build --locked --release -p app --bin hpay-db1-node
+          )
+          python -B scripts/hpay-fast-pay-hub/db1/smoke.py ../hub-db1
 
       - name: Build Hub binary
         run: cargo build --release -p l2-fast-pay-hub --features server --bin fast-pay-hub --locked
@@ -160,6 +219,10 @@ jobs:
           $stage = "dist-release/$env:PACKAGE_NAME"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item target/release/fast-pay-hub.exe "$stage/fast-pay-hub.exe"
+          Copy-Item ../hub-db1/target/release/hpay-db1-node.exe "$stage/hpay-db1-node.exe"
+          Copy-Item scripts/hpay-fast-pay-hub/START-NODE.bat "$stage/START-NODE.bat"
+          Copy-Item scripts/hpay-fast-pay-hub/preflight.ps1 "$stage/preflight.ps1"
+          Copy-Item scripts/hpay-fast-pay-hub/hpay-db1.ini "$stage/hpay-db1.ini"
           Copy-Item scripts/hpay-fast-pay-hub/START-HUB.bat "$stage/START-HUB.bat"
           Copy-Item scripts/hpay-fast-pay-hub/README-WINDOWS.md "$stage/README.md"
           $bytes = [System.IO.File]::ReadAllBytes("$stage/fast-pay-hub.exe")
@@ -236,29 +299,32 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: DECE HPAY Fast Pay Hub ${{ github.ref_name }}
+          make_latest: "false"
+          prerelease: false
+          name: HPAY Fast Pay Hub ${{ github.ref_name }}
           fail_on_unmatched_files: true
           files: dist-release/*
           body: |
             ### HPAY Fast Pay Hub ${{ github.ref_name }}
 
-            The Hub the HPAY wallet talks to. Windows x64 and Linux x64.
+            For trusted operators on Hacash mainnet. Each package includes a dedicated
+            Hacash 1.4.1 DB1 node with local HPAY capabilities and network-bound
+            transaction submission. Use its own empty data directory. Keep DB8,
+            desktop, miner and Hub databases separate.
 
-            Windows: unzip, set the Hub address and keys in the window you start it
-            from, run START-HUB.bat. It refuses to start and names any missing
-            variable, and never prints or stores a key.
+            **Read before funding.** This release supports the allowlisted
+            `mainnet-bounded-pilot` profile only. Both parties must cooperate to
+            close. Funds can remain locked if the operator goes offline. There is
+            no unilateral L1 exit. Ordinary transfers can use L1 directly.
 
-            Linux: one-click VPS package with a systemd unit.
+            1. Verify the SHA-256 manifest and GitHub build provenance before extracting.
+               Windows binaries have no Authenticode signature. Install manually.
+            2. Read README.md and start START-NODE.bat on Windows or ./START-NODE.sh
+               on Linux. Wait for synchronization and a successful node preflight.
+            3. Use a dedicated low-balance signer and an explicit allowlist. Follow
+               the README to run START-HUB.bat or the Linux systemd installer.
+            4. Check /v1/readiness/mainnet and its limits before accepting traffic.
+               Keep both ports private. Use an HTTPS reverse proxy for the Hub.
 
-            The Hub listens on 127.0.0.1:8790 and reads a Hacash full node on
-            127.0.0.1:8080. Two different ports, so the Hub and the node run on one
-            machine at the same time.
-
-            Requirements:
-            - synchronized HPAY-compatible Hacash full node on the same VPS
-            - dedicated low-balance Hub address
-            - HTTPS reverse proxy; never publish port 8790 directly
-
-            This pilot uses official Hacash ChannelPay bills without changing Hacash consensus. It is Hub-coordinated and must not be described as trustless or unilaterally L1-final.
-
-            Verify the SHA-256 file and GitHub build provenance before installation.
+            The release tests signed open and close transactions in the DB1 simulator.
+            They do not prove settlement with live funds.

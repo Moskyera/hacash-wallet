@@ -944,7 +944,7 @@ impl FullnodeCapabilitiesV1 {
                     .into(),
             ));
         }
-        Ok(Self {
+        let capabilities = Self {
             observed_unix,
             api_version,
             chain_id,
@@ -967,7 +967,54 @@ impl FullnodeCapabilitiesV1 {
             channel_unilateral_exit_evidence,
             channel_registry_unilateral_exit,
             channel_registry_unilateral_exit_evidence,
-        })
+        };
+        // DB8 predates the database version field. The DB1 operator extension
+        // reports both readiness and connectivity on each capability request.
+        // A successful installation check cannot substitute for a fresh probe.
+        if let Some(version) = value.pointer("/node/database_version") {
+            let version = version.as_u64().ok_or_else(|| {
+                HubError::Node("fullnode database version must be an integer".into())
+            })?;
+            if version == 1 && mainnet {
+                capabilities.check_db1_mainnet(value)?;
+            }
+        }
+        Ok(capabilities)
+    }
+
+    fn check_db1_mainnet(&self, value: &Value) -> HubResult<()> {
+        if self.node_profile_id != "hacash-mainnet" {
+            return Err(HubError::Node(
+                "DB1 requires the Hacash mainnet profile".into(),
+            ));
+        }
+        // Recompute the immutable instance ID from the pinned block one,
+        // profile, chain ID and format. The same binding gates actual submits.
+        self.l1_channel_network_binding()?;
+        if self.height < HACASH_MAINNET_MIN_SAFE_HEIGHT
+            || value
+                .pointer("/network/transaction_ready")
+                .and_then(Value::as_bool)
+                != Some(true)
+            || !self.action_enabled(ACTION_COOPERATIVE_ORIGINAL_CLOSE)
+            || !self.action_enabled(ACTION_HAC_FROM_TO_TRANSFER)
+        {
+            return Err(HubError::Node(
+                "DB1 is not ready for mainnet channel transactions".into(),
+            ));
+        }
+        if value.pointer("/peers/measured").and_then(Value::as_bool) != Some(true)
+            || value
+                .pointer("/peers/total")
+                .and_then(Value::as_u64)
+                .unwrap_or_default()
+                == 0
+        {
+            return Err(HubError::Node(
+                "DB1 requires a measured connection to at least one peer".into(),
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -1744,7 +1791,7 @@ impl NodeClient {
                 response.status()
             )));
         }
-        let value: Value = read_bounded_json(response, "transaction query").await?;
+        let TransactionQuery(value) = read_bounded_json(response, "transaction query").await?;
         parse_transaction_observation_kind(&value, transaction_hash, expected_type, required_action)
     }
 
@@ -2164,6 +2211,42 @@ fn validate_mainnet_hvm_registry_deployment(
     Ok(())
 }
 
+// Keep duplicate top-level keys from disappearing into serde_json::Value before
+// the transaction type, body and confirmation evidence can be checked.
+struct TransactionQuery(Value);
+
+impl<'de> Deserialize<'de> for TransactionQuery {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct UniqueFields;
+
+        impl<'de> serde::de::Visitor<'de> for UniqueFields {
+            type Value = TransactionQuery;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a transaction response with unique fields")
+            }
+
+            fn visit_map<M: serde::de::MapAccess<'de>>(
+                self,
+                mut map: M,
+            ) -> Result<Self::Value, M::Error> {
+                let mut fields = serde_json::Map::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    if fields.contains_key(&key) {
+                        return Err(serde::de::Error::custom(
+                            "duplicate transaction response field",
+                        ));
+                    }
+                    fields.insert(key, map.next_value()?);
+                }
+                Ok(TransactionQuery(Value::Object(fields)))
+            }
+        }
+
+        deserializer.deserialize_map(UniqueFields)
+    }
+}
+
 #[cfg(test)]
 fn parse_transaction_observation(
     value: &Value,
@@ -2178,7 +2261,11 @@ fn parse_transaction_observation_kind(
     expected_type: u8,
     required_action: Option<u16>,
 ) -> HubResult<Option<TransactionObservation>> {
-    if value.get("ret").and_then(Value::as_i64) != Some(0) {
+    let status = value
+        .get("ret")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| HubError::Node("transaction query omitted its numeric status".into()))?;
+    if status != 0 {
         let message = value
             .get("err")
             .or_else(|| value.get("error"))
@@ -2186,7 +2273,13 @@ fn parse_transaction_observation_kind(
             .and_then(Value::as_str)
             .unwrap_or("fullnode rejected transaction query")
             .trim();
-        if message.eq_ignore_ascii_case("transaction not found") {
+        if message.eq_ignore_ascii_case("transaction not found")
+            && [
+                "hash", "type", "tx_type", "body", "block", "confirm", "pending",
+            ]
+            .iter()
+            .all(|key| value.get(key).is_none())
+        {
             return Ok(None);
         }
         return Err(HubError::Node(format!(
@@ -2202,13 +2295,31 @@ fn parse_transaction_observation_kind(
             "transaction query returned a different transaction hash".into(),
         ));
     }
+    // DB1 reports "type". DB8 can include both names. Every supplied
+    // discriminator must be an integer matching the transaction we asked for.
+    let mut kinds = ["type", "tx_type"]
+        .into_iter()
+        .filter_map(|key| value.get(key))
+        .peekable();
+    if kinds.peek().is_none() || kinds.any(|kind| kind.as_u64() != Some(u64::from(expected_type))) {
+        return Err(HubError::Node(
+            "transaction query type is missing, invalid or inconsistent".into(),
+        ));
+    }
     let actions = value.get("actions").and_then(Value::as_array);
-    if value.get("tx_type").and_then(Value::as_u64) != Some(u64::from(expected_type))
-        || actions.is_none()
-        || value.get("signatures").and_then(Value::as_array).is_none()
+    if actions.is_none_or(Vec::is_empty)
+        || !value
+            .get("signatures")
+            .and_then(Value::as_array)
+            .is_some_and(|signatures| {
+                !signatures.is_empty()
+                    && signatures
+                        .iter()
+                        .all(|proof| proof.get("complete").and_then(Value::as_bool) == Some(true))
+            })
     {
         return Err(HubError::Node(
-            "transaction query omitted the requested Type2 action or signature proof".into(),
+            "transaction query omitted the requested action or complete signature proof".into(),
         ));
     }
     if let Some(required) = required_action
@@ -2237,11 +2348,21 @@ fn parse_transaction_observation_kind(
     }
     let decoded = hex::decode(body)
         .map_err(|_| HubError::Node("transaction query body is not valid hex".into()))?;
+    if decoded.first() != Some(&expected_type) {
+        return Err(HubError::Node(
+            "transaction query type does not match the wire body".into(),
+        ));
+    }
     let body_hex = hex::encode(decoded);
-    let pending = value
-        .get("pending")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let pending = match value.get("pending") {
+        None => false,
+        Some(Value::Bool(pending)) => *pending,
+        Some(_) => {
+            return Err(HubError::Node(
+                "transaction query pending flag must be boolean".into(),
+            ));
+        }
+    };
     let (block_height, block_hash, confirmations) = if pending {
         if value.get("block").is_some() || value.get("confirm").is_some() {
             return Err(HubError::Node(
@@ -2899,6 +3020,117 @@ mod tests {
     }
 
     #[test]
+    fn db1_mainnet_rechecks_identity_readiness_and_peers_before_signing() {
+        use crate::readiness::{
+            MAINNET_BOUNDED_PILOT_PROFILE, MAINNET_PILOT_PROFILE, MainnetPilotAdmissionPolicy,
+            MainnetReadinessV1,
+        };
+        use serde_json::json;
+
+        let mut current = capabilities(vec![1, 2, 3, 14, 1041]);
+        current["node"] = json!({"database_version": 1, "version": "1.4.1"});
+        current["network"]["instance_id"] =
+            json!("5a310ec0f487a37156a182c67778495f66e5c7502f9871829edc790023b123cf");
+        current["network"]["transaction_ready"] = json!(true);
+        current["peers"] = json!({"measured": true, "total": 1});
+        current["features"] = json!({
+            "channel_unilateral_exit": false, "channel_registry_unilateral_exit": false
+        });
+        let report = |probe: &Value, profile: &str| {
+            let mut readiness = MainnetReadinessV1::evaluate(
+                profile,
+                1_000_000,
+                10_000_000,
+                true,
+                false,
+                None,
+                false,
+                FullnodeCapabilitiesV1::parse(probe),
+            );
+            let policy = MainnetPilotAdmissionPolicy::try_new(
+                ["1LFPqztfKhamVuzzV5WV6pHfykktGD5pMW"],
+                100_000_000,
+            )
+            .unwrap();
+            readiness.apply_mainnet_admission(&policy, Ok(0));
+            readiness
+        };
+        let ready = report(&current, MAINNET_BOUNDED_PILOT_PROFILE);
+        assert!(
+            ready.payments_enabled && ready.close_enabled,
+            "{:?}",
+            ready.blockers
+        );
+        assert!(ready.require_cooperative_close_ready(true).is_ok());
+        assert!(!ready.trustless_finality && !ready.unilateral_l1_enforceable);
+        assert!(!report(&current, MAINNET_PILOT_PROFILE).payments_enabled);
+
+        for (path, bad) in [
+            ("/network/transaction_ready", json!(false)),
+            ("/network/transaction_ready", json!("true")),
+            ("/network/instance_id", json!("11".repeat(32))),
+            ("/network/node_profile_id", json!("other")),
+            ("/network/transaction_format_version", json!(3)),
+            ("/network/block_1_hash", json!("ab".repeat(32))),
+            ("/api/transaction_submit_bound", json!(false)),
+            ("/actions/enabled", json!([1, 2, 3, 14])),
+            ("/actions/enabled", json!([1, 2, 3, 1041])),
+            ("/actions/enabled", json!([1, 2, 14, 1041])),
+            ("/transactions/enabled", json!([3])),
+            ("/sync/fresh", json!(false)),
+            ("/peers/measured", json!(false)),
+            ("/peers/measured", json!(1)),
+            ("/peers/total", json!(0)),
+            ("/peers/total", json!(-1)),
+            ("/peers/total", json!("1")),
+            ("/peers/total", json!(true)),
+            ("/node/database_version", json!("1")),
+        ] {
+            let mut probe = current.clone();
+            *probe.pointer_mut(path).unwrap() = bad;
+            assert!(FullnodeCapabilitiesV1::parse(&probe).is_err(), "{path}");
+        }
+        for (path, field) in [
+            ("/network", "transaction_ready"),
+            ("/network", "instance_id"),
+            ("/peers", "measured"),
+            ("/peers", "total"),
+            ("/api", "transaction_submit_bound"),
+        ] {
+            let mut probe = current.clone();
+            probe
+                .pointer_mut(path)
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove(field);
+            assert!(
+                FullnodeCapabilitiesV1::parse(&probe).is_err(),
+                "{path}/{field}"
+            );
+        }
+        current["peers"]["total"] = json!(0);
+        let disconnected = report(&current, MAINNET_BOUNDED_PILOT_PROFILE);
+        assert!(!disconnected.payments_enabled && !disconnected.close_enabled);
+        current.as_object_mut().unwrap().remove("peers");
+        assert!(FullnodeCapabilitiesV1::parse(&current).is_err());
+        current["peers"] = json!({"measured": true, "total": 2});
+        assert!(report(&current, MAINNET_BOUNDED_PILOT_PROFILE).payments_enabled);
+
+        // A DB8 response (also deployed without a database_version marker)
+        // has no required peer telemetry and keeps the original signature gate.
+        current.as_object_mut().unwrap().remove("peers");
+        current["network"]
+            .as_object_mut()
+            .unwrap()
+            .remove("transaction_ready");
+        current["node"]["database_version"] = json!(8);
+        assert!(FullnodeCapabilitiesV1::parse(&current).is_ok());
+        current.as_object_mut().unwrap().remove("node");
+        assert!(FullnodeCapabilitiesV1::parse(&current).is_ok());
+    }
+
+    #[test]
     fn capabilities_bind_mainnet_identity_sync_and_actions() {
         let parsed = FullnodeCapabilitiesV1::parse(&capabilities(vec![1, 2, 3])).unwrap();
         assert!(parsed.mainnet);
@@ -3438,6 +3670,102 @@ mod tests {
             Some(verified_registry_evidence(&binding));
         validate_hvm_registry_capabilities_for_binding(&capabilities, &binding)
             .expect("a verified mainnet deployment this binding names must be usable");
+    }
+
+    #[test]
+    fn transaction_observation_accepts_db1_and_db8_for_the_same_signed_bytes() {
+        let hash = "ab".repeat(32);
+        let db1 = serde_json::json!({
+            "ret": 0, "hash": hash, "type": 2, "body": "0200",
+            "actions": [{"kind": 1041}, {"kind": 3}, {"kind": 14}],
+            "signatures": [{"complete": true}, {"complete": true}],
+            "block": {"height": 900001, "timestamp": 1800000000}, "confirm": 6
+        });
+        let parse = |value: &Value| {
+            let TransactionQuery(object) =
+                serde_json::from_slice(&serde_json::to_vec(value).unwrap()).unwrap();
+            parse_transaction_observation(&object, &hash)
+                .unwrap()
+                .unwrap()
+        };
+        let expected = parse(&db1);
+        assert_eq!(expected.block_hash, None);
+        assert_eq!(expected.confirmations, 6);
+        let mut db8 = db1.clone();
+        db8["tx_type"] = serde_json::json!(2);
+        assert_eq!(parse(&db8), expected);
+        db8["block"]["hash"] = serde_json::json!("ed".repeat(32));
+        assert_eq!(parse(&db8).block_hash, Some("ed".repeat(32)));
+        db8.as_object_mut().unwrap().remove("type");
+        assert_eq!(parse(&db8).body_hex, expected.body_hex);
+
+        let mut pending = db1;
+        pending.as_object_mut().unwrap().remove("block");
+        pending.as_object_mut().unwrap().remove("confirm");
+        pending["pending"] = serde_json::json!(true);
+        assert!(parse(&pending).pending);
+        pending["type"] = serde_json::json!(3);
+        pending["body"] = serde_json::json!("0300");
+        pending["actions"] = serde_json::json!([{"kind": 44}]);
+        assert!(
+            parse_transaction_observation_kind(&pending, &hash, 3, Some(44))
+                .unwrap()
+                .is_some()
+        );
+        assert!(parse_transaction_observation_kind(&pending, &hash, 3, Some(14)).is_err());
+    }
+
+    #[test]
+    fn transaction_observation_rejects_ambiguous_types_and_incomplete_proofs() {
+        use serde_json::json;
+        let hash = "ab".repeat(32);
+        let valid = json!({
+            "ret": 0, "hash": hash, "type": 2, "tx_type": 2, "body": "0200",
+            "actions": [{"kind": 1041}, {"kind": 2}],
+            "signatures": [{"complete": true}], "block": {"height": 900001}, "confirm": 6
+        });
+        let mut missing = valid.clone();
+        missing.as_object_mut().unwrap().remove("type");
+        missing.as_object_mut().unwrap().remove("tx_type");
+        assert!(parse_transaction_observation(&missing, &hash).is_err());
+        for key in ["type", "tx_type"] {
+            for wrong in [
+                json!(3),
+                json!(-1),
+                json!(2.0),
+                json!("2"),
+                json!(null),
+                json!(true),
+            ] {
+                let mut value = valid.clone();
+                value[key] = wrong;
+                assert!(parse_transaction_observation(&value, &hash).is_err());
+            }
+        }
+        for (key, wrong) in [
+            ("body", json!("0300")),
+            ("pending", json!("false")),
+            ("signatures", json!([])),
+            ("signatures", json!([{"complete": false}])),
+            ("actions", json!([])),
+        ] {
+            let mut value = valid.clone();
+            value[key] = wrong;
+            assert!(parse_transaction_observation(&value, &hash).is_err());
+        }
+        for response in [
+            json!({"err": "transaction not found"}),
+            json!({"ret": 1, "err": "transaction not found", "body": "0200"}),
+        ] {
+            assert!(parse_transaction_observation(&response, &hash).is_err());
+        }
+        for raw in [
+            r#"{"type":3,"type":2}"#,
+            r#"{"tx_type":2,"tx_type":2}"#,
+            r#"{"hash":"aa","hash":"bb"}"#,
+        ] {
+            assert!(serde_json::from_str::<TransactionQuery>(raw).is_err());
+        }
     }
 
     #[test]

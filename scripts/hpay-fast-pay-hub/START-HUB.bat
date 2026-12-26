@@ -8,6 +8,8 @@ rem  address and keys from the environment, so this file only checks that they
 rem  are present and says which one is missing by NAME. Putting a key in a .bat
 rem  puts it in a file, in your shell history, and in every backup of both.
 
+cd /d "%~dp0" || exit /b 1
+set "ERRORLEVEL="
 set "HUB_DIR=%~dp0"
 set "HUB_EXE=%HUB_DIR%fast-pay-hub.exe"
 
@@ -25,41 +27,28 @@ if not defined HACASH_HUB_SECRET_HEX set "MISSING=%MISSING% HACASH_HUB_SECRET_HE
 if not defined HACASH_HUB_STATE_KEY_HEX set "MISSING=%MISSING% HACASH_HUB_STATE_KEY_HEX"
 if not defined HACASH_HUB_JOURNAL_KEY_HEX set "MISSING=%MISSING% HACASH_HUB_JOURNAL_KEY_HEX"
 
+if not defined HACASH_HUB_DEPLOYMENT_PROFILE set "MISSING=%MISSING% HACASH_HUB_DEPLOYMENT_PROFILE"
+if not defined HACASH_HUB_MAINNET_ALLOWED_USERS set "MISSING=%MISSING% HACASH_HUB_MAINNET_ALLOWED_USERS"
+if not defined HACASH_HUB_MAINNET_MAX_PAYMENT_HAC_ZHU set "MISSING=%MISSING% HACASH_HUB_MAINNET_MAX_PAYMENT_HAC_ZHU"
+if not defined HACASH_HUB_MAINNET_MAX_CHANNEL_FUNDING_HAC_ZHU set "MISSING=%MISSING% HACASH_HUB_MAINNET_MAX_CHANNEL_FUNDING_HAC_ZHU"
+if not defined HACASH_HUB_MAINNET_MAX_AGGREGATE_TVL_HAC_ZHU set "MISSING=%MISSING% HACASH_HUB_MAINNET_MAX_AGGREGATE_TVL_HAC_ZHU"
+
 if not "%MISSING%"=="" (
-  echo.
-  echo   The Hub will not start. These are not set:%MISSING%
-  echo.
-  echo   Set them for this window only, so they are not stored on disk:
-  echo.
-  echo       set HACASH_HUB_ADDRESS=your-hub-address
-  echo       set HACASH_HUB_SECRET_HEX=...
-  echo       set HACASH_HUB_STATE_KEY_HEX=...
-  echo       set HACASH_HUB_JOURNAL_KEY_HEX=...
-  echo       START-HUB.bat
-  echo.
-  echo   Use a dedicated, low-balance Hacash address for the Hub. Never the
-  echo   address holding your savings.
-  echo.
+  echo   The Hub will not start. Missing:%MISSING%
+  echo   See README.md for the bounded pilot settings. Never paste secrets into a script.
   exit /b 1
 )
 
-rem  The node the Hub CALLS, on its own port. The Hub itself listens on 8790,
-rem  so the two run side by side on one machine without competing for a port.
-if not defined HACASH_HUB_NODE_URL set "HACASH_HUB_NODE_URL=http://127.0.0.1:8080"
-if not defined HACASH_HUB_LISTEN set "HACASH_HUB_LISTEN=127.0.0.1:8790"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -File "%HUB_DIR%preflight.ps1" -Mode CheckHub
+if not "%ERRORLEVEL%"=="0" exit /b 1
 
-echo.
-echo   Starting HPAY Fast Pay Hub.
-echo   Check local node readiness before opening channels.
-echo   State file beside this launcher: hub-state.sealed.json
-echo.
-echo   Keep the Hub port private. Publish it only through an HTTPS
-echo   reverse proxy, never by opening the port to the internet.
-echo.
-
+echo Starting HPAY Fast Pay Hub on 127.0.0.1:8790. Keep this port private.
+echo Check /v1/readiness/mainnet before accepting traffic.
 "%HUB_EXE%" ^
-  --listen "%HACASH_HUB_LISTEN%" ^
-  --node-url "%HACASH_HUB_NODE_URL%" ^
+  --listen 127.0.0.1:8790 ^
+  --node-url http://127.0.0.1:8080 ^
+  --deployment-profile mainnet-bounded-pilot ^
+  --hub-fee-mei 0 ^
   --state-file "%HUB_DIR%hub-state.sealed.json"
 
 set "RESULT=%ERRORLEVEL%"
