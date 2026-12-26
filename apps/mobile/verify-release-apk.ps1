@@ -62,12 +62,12 @@ if ($badging -notmatch "package: name='org\.hacash\.wallet\.mobile'[^\r\n]*versi
 if ($badging -notmatch "(?m)^application: label='HPAY'") {
     throw "APK application label must be HPAY"
 }
-if ($badging -notmatch "(?m)^sdkVersion:'28'\s*$" -or $badging -notmatch "(?m)^targetSdkVersion:'36'\s*$") {
-    throw "APK minSdk/targetSdk must be 28/36"
+if ($badging -notmatch "(?m)^sdkVersion:'28'\s*$" -or $badging -notmatch "(?m)^targetSdkVersion:'37'\s*$") {
+    throw "APK minSdk/targetSdk must be 28/37"
 }
 $nativeLines = @($badgingOutput | Where-Object { $_ -match '^native-code:' })
 if ($nativeLines.Count -ne 1 -or $nativeLines[0].Trim() -ne "native-code: 'arm64-v8a'") {
     throw "Release APK must contain exactly the arm64-v8a ABI"
 }
 
-Write-Host "Signed Android APK verified: org.hacash.wallet.mobile v$ExpectedVersion, arm64-v8a, SDK 28-36" -ForegroundColor Green
+Write-Host "Signed Android APK verified: org.hacash.wallet.mobile v$ExpectedVersion, arm64-v8a, min SDK 28 and target SDK 37" -ForegroundColor Green

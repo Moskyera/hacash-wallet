@@ -61,7 +61,7 @@ jobs:
 
       - name: Install pinned Android SDK, NDK and Rust target
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;${ANDROID_NDK_VERSION}"
+          sdkmanager "platforms;android-37" "build-tools;36.0.0" "ndk;${ANDROID_NDK_VERSION}"
           rustup target add aarch64-linux-android
           echo "NDK_HOME=${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
@@ -192,8 +192,8 @@ jobs:
           [[ "$package_line" == *"name='org.hacash.wallet.mobile'"* ]]
           [[ "$package_line" == *"versionName='$RELEASE_VERSION'"* ]]
           [[ "$package_line" == *"versionCode='$version_code'"* ]]
-          printf '%s\n' "${badging[@]}" | grep -qx "sdkVersion:'28'"
-          printf '%s\n' "${badging[@]}" | grep -qx "targetSdkVersion:'36'"
+          printf '%s\n' "${badging[@]}" | grep -x "sdkVersion:'28'" > /dev/null
+          printf '%s\n' "${badging[@]}" | grep -x "targetSdkVersion:'37'" > /dev/null
           native_line="$(printf '%s\n' "${badging[@]}" | grep '^native-code:')"
           [[ "$native_line" == "native-code: 'arm64-v8a'" ]]
 
@@ -285,8 +285,8 @@ jobs:
           [[ "$package_line" == *"name='org.hacash.wallet.mobile'"* ]]
           [[ "$package_line" == *"versionName='$RELEASE_VERSION'"* ]]
           [[ "$package_line" == *"versionCode='$version_code'"* ]]
-          printf '%s\n' "${badging[@]}" | grep -qx "sdkVersion:'28'"
-          printf '%s\n' "${badging[@]}" | grep -qx "targetSdkVersion:'36'"
+          printf '%s\n' "${badging[@]}" | grep -x "sdkVersion:'28'" > /dev/null
+          printf '%s\n' "${badging[@]}" | grep -x "targetSdkVersion:'37'" > /dev/null
           native_line="$(printf '%s\n' "${badging[@]}" | grep '^native-code:')"
           [[ "$native_line" == "native-code: 'arm64-v8a'" ]]
 
@@ -359,8 +359,8 @@ jobs:
           [[ "$package_line" == *"name='org.hacash.wallet.mobile'"* ]]
           [[ "$package_line" == *"versionName='$RELEASE_VERSION'"* ]]
           [[ "$package_line" == *"versionCode='$version_code'"* ]]
-          printf '%s\n' "${badging[@]}" | grep -qx "sdkVersion:'28'"
-          printf '%s\n' "${badging[@]}" | grep -qx "targetSdkVersion:'36'"
+          printf '%s\n' "${badging[@]}" | grep -x "sdkVersion:'28'" > /dev/null
+          printf '%s\n' "${badging[@]}" | grep -x "targetSdkVersion:'37'" > /dev/null
           native_line="$(printf '%s\n' "${badging[@]}" | grep '^native-code:')"
           [[ "$native_line" == "native-code: 'arm64-v8a'" ]]
 
